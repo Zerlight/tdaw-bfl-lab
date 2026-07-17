@@ -36,9 +36,10 @@ On macOS arm64 under the pinned mise toolchain:
 - repository validation and environment doctor pass, including Flower, Ray, PyTorch, torchvision, and the Rust bridge;
 - Rust formatting, Clippy with warnings denied, workspace tests, and native core/API builds pass;
 - Python formatting, Ruff, strict mypy, and all 12 tests pass;
-- Next.js formatting, ESLint, typecheck, and production build pass.
+- Next.js formatting, ESLint, typecheck, and production build pass;
+- the deterministic five-round MNIST sign-flip smoke experiment completes, records the Git commit and environment, and emits 47 schema-valid events.
 
-The five-round MNIST smoke run remains the final target-machine setup verification step. The separate algorithm edge-case coverage backlog remains in `TASKS.md`.
+The target-machine setup baseline is verified. The separate algorithm edge-case coverage backlog remains in `TASKS.md`.
 
 ## First Codex objective
 

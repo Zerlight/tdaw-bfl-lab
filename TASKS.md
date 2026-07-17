@@ -6,11 +6,11 @@ Status markers: `[ ]` not started, `[-]` in progress, `[x]` complete.
 
 - [x] Run `mise run bootstrap` on the target development machine and commit generated lockfiles (`uv.lock`, `pnpm-lock.yaml`, `Cargo.lock`).
 - [ ] Run and fix `cargo test -p tdaw-core`; add missing deterministic edge-case tests.
-- [-] Verify and fix the implemented local MNIST simulator in `apps/federation/src/tdaw_fl/local_sim.py` under the pinned toolchain.
+- [x] Verify and fix the implemented local MNIST simulator in `apps/federation/src/tdaw_fl/local_sim.py` under the pinned toolchain.
 - [x] Make the PyO3 bridge the default path for `aggregation.method = "tdaw"`; fail clearly if it is unavailable.
-- [-] Event and summary emission are implemented; validate produced events during the first smoke run.
+- [x] Event and summary emission are implemented; validate produced events during the first smoke run.
 - [x] Implement FedAvg, coordinate median, and trimmed mean baselines against the same update batch.
-- [ ] Verify a five-round sign-flip smoke experiment and capture expected qualitative behavior in `docs/results/smoke.md`.
+- [x] Verify a five-round sign-flip smoke experiment and capture expected qualitative behavior in `docs/results/smoke.md`.
 
 ## P1 — complete experiment coverage
 
