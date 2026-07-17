@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::statistics::{below_threshold, clamp01, median_absolute_deviation, smooth_excess};
 use crate::{
@@ -8,7 +8,21 @@ use crate::{
 
 const HARD_REJECTION_ANOMALY_SCORE: f64 = 1.0;
 
-/// Score all clients in a round and produce normalized, capped weights.
+/// Scores one round of client evidence and produces normalized, capped weights.
+///
+/// Hard-gated evidence is excluded from robust statistics, soft scoring, and
+/// history updates. Soft rejections may use the configured lowest-anomaly
+/// fallback, but hard rejections never do. The returned history advances only
+/// for clients whose evidence passed the hard gates. Raw weights are shifted
+/// by the largest accepted logit before exponentiation; that common factor
+/// preserves their normalized and capped values without overflow.
+///
+/// # Errors
+///
+/// Returns [`TdawError::EmptyEvidence`] for an empty round,
+/// [`TdawError::NoAcceptedUpdates`] when no client can be retained, and
+/// [`TdawError::InvalidConfig`] when configuration, supplied evidence, or
+/// history contains invalid numeric values.
 pub fn score_round(
     evidence: &[ClientEvidence],
     histories: &BTreeMap<String, ClientHistory>,
@@ -18,11 +32,33 @@ pub fn score_round(
     if evidence.is_empty() {
         return Err(TdawError::EmptyEvidence);
     }
+    let mut client_ids = BTreeSet::new();
+    for item in evidence {
+        if !client_ids.insert(item.client_id.as_str()) {
+            return Err(TdawError::InvalidConfig(format!(
+                "duplicate client evidence ID: {}",
+                item.client_id
+            )));
+        }
+    }
+    for history in histories.values() {
+        validate_history(history)?;
+    }
 
     let hard_reasons_by_client: Vec<Vec<String>> = evidence
         .iter()
-        .map(|item| hard_rejection_reasons(item, config))
-        .collect();
+        .map(|item| {
+            let rounds_seen = histories
+                .get(&item.client_id)
+                .map_or(0, |history| history.rounds_seen);
+            hard_rejection_reasons(item, rounds_seen, config)
+        })
+        .collect::<Result<_>>()?;
+    for (item, hard_reasons) in evidence.iter().zip(&hard_reasons_by_client) {
+        if hard_reasons.is_empty() {
+            validate_soft_evidence(item)?;
+        }
+    }
     let log_norms: Vec<f64> = evidence
         .iter()
         .zip(&hard_reasons_by_client)
@@ -33,6 +69,11 @@ pub fn score_round(
         return Err(TdawError::NoAcceptedUpdates);
     }
     let (norm_center, norm_mad) = median_absolute_deviation(&log_norms, config.scoring.epsilon)?;
+    if !norm_center.is_finite() || !norm_mad.is_finite() || norm_mad <= 0.0 {
+        return Err(TdawError::InvalidConfig(
+            "robust norm statistics must be finite and positive".to_owned(),
+        ));
+    }
 
     let mut decisions = Vec::with_capacity(evidence.len());
     let mut next_histories = histories.clone();
@@ -126,18 +167,6 @@ pub fn score_round(
             reason_codes.push("anomaly_threshold".to_owned());
         }
 
-        let raw_weight = if accepted {
-            let sample_term =
-                config.weighting.sample_power * ((item.sample_count as f64) + 1.0).ln();
-            let logit = sample_term + config.weighting.trust_weight * trust
-                - config.weighting.anomaly_weight * anomaly_score;
-            (logit / config.weighting.temperature)
-                .clamp(-50.0, 50.0)
-                .exp()
-        } else {
-            0.0
-        };
-
         let anomaly_ema = if prior.rounds_seen == 0 {
             anomaly_score
         } else {
@@ -149,7 +178,9 @@ pub fn score_round(
                 trust,
                 last_anomaly: anomaly_score,
                 anomaly_ema,
-                rounds_seen: prior.rounds_seen + 1,
+                rounds_seen: prior.rounds_seen.checked_add(1).ok_or_else(|| {
+                    TdawError::InvalidConfig("client history rounds_seen overflowed".to_owned())
+                })?,
             },
         );
 
@@ -162,7 +193,7 @@ pub fn score_round(
             trust,
             accepted,
             reason_codes,
-            raw_weight,
+            raw_weight: 0.0,
             normalized_weight: 0.0,
         });
     }
@@ -179,19 +210,19 @@ pub fn score_round(
             .min_by(|(_, left), (_, right)| left.anomaly_score.total_cmp(&right.anomaly_score))
             .map(|(index, _)| index)
             .ok_or(TdawError::NoAcceptedUpdates)?;
-        let best = &mut decisions[best_index];
+        let best = decisions.get_mut(best_index).ok_or_else(|| {
+            TdawError::InvalidConfig("fallback client index was unavailable".to_owned())
+        })?;
         best.accepted = true;
         best.raw_weight = 1.0;
         best.reason_codes.push("fallback_keep_best".to_owned());
         used_fallback = true;
     }
 
-    let raw_weights: Vec<f64> = decisions
-        .iter()
-        .map(|decision| decision.raw_weight)
-        .collect();
+    let logits = accepted_weight_logits(&decisions, config)?;
+    assign_stable_raw_weights(&mut decisions, &logits)?;
     let accepted: Vec<bool> = decisions.iter().map(|decision| decision.accepted).collect();
-    let normalized = capped_normalize(&raw_weights, &accepted, config.weighting.max_weight);
+    let normalized = capped_normalize_logits(&logits, &accepted, config.weighting.max_weight)?;
     for (decision, weight) in decisions.iter_mut().zip(normalized) {
         decision.normalized_weight = weight;
     }
@@ -212,18 +243,35 @@ fn has_hard_rejection(reason_codes: &[String]) -> bool {
     })
 }
 
-fn hard_rejection_reasons(item: &ClientEvidence, config: &TdawConfig) -> Vec<String> {
-    let mut reasons = Vec::new();
-    if item.fingerprint.finite_ratio < config.scoring.min_finite_ratio {
-        reasons.push("non_finite_update".to_owned());
+fn hard_rejection_reasons(
+    item: &ClientEvidence,
+    rounds_seen: u64,
+    config: &TdawConfig,
+) -> Result<Vec<String>> {
+    let fingerprint = &item.fingerprint;
+    if !fingerprint.finite_ratio.is_finite() || !(0.0..=1.0).contains(&fingerprint.finite_ratio) {
+        return Err(TdawError::InvalidConfig(
+            "fingerprint.finite_ratio must be finite and in [0, 1]".to_owned(),
+        ));
     }
-    if item.fingerprint.l2_norm > config.scoring.absolute_max_norm {
-        reasons.push("absolute_norm_cap".to_owned());
+    if fingerprint.finite_ratio < 1.0 {
+        return Ok(vec!["non_finite_update".to_owned()]);
     }
-    if config.scoring.reject_zero_norm && item.fingerprint.l2_norm <= config.scoring.epsilon {
-        reasons.push("zero_update".to_owned());
+    if fingerprint.l2_norm.is_nan() || fingerprint.l2_norm < 0.0 {
+        return Err(TdawError::InvalidConfig(
+            "fingerprint.l2_norm must be non-negative and not NaN".to_owned(),
+        ));
     }
-    reasons
+    if fingerprint.l2_norm > config.scoring.absolute_max_norm {
+        return Ok(vec!["absolute_norm_cap".to_owned()]);
+    }
+    if config.scoring.reject_zero_norm
+        && rounds_seen >= config.scoring.min_rounds_before_zero_reject
+        && fingerprint.l2_norm == 0.0
+    {
+        return Ok(vec!["zero_update".to_owned()]);
+    }
+    Ok(Vec::new())
 }
 
 fn weighted_component_score(scores: &ComponentScores, config: &TdawConfig) -> f64 {
@@ -237,73 +285,168 @@ fn weighted_component_score(scores: &ComponentScores, config: &TdawConfig) -> f6
         + config.scoring.sign_weight
         + config.scoring.temporal_weight
         + config.scoring.validation_weight;
-    if total <= config.scoring.epsilon {
-        0.0
-    } else {
-        clamp01(weighted / total)
-    }
+    clamp01(weighted / total)
 }
 
-fn capped_normalize(raw: &[f64], accepted: &[bool], requested_cap: f64) -> Vec<f64> {
-    let accepted_indices: Vec<usize> = accepted
-        .iter()
-        .enumerate()
-        .filter_map(|(index, is_accepted)| is_accepted.then_some(index))
-        .collect();
-    let mut result = vec![0.0; raw.len()];
-    if accepted_indices.is_empty() {
-        return result;
+fn weight_logit(
+    sample_count: u64,
+    trust: f64,
+    anomaly_score: f64,
+    config: &TdawConfig,
+) -> Result<f64> {
+    let sample_term = config.weighting.sample_power * ((sample_count as f64) + 1.0).ln();
+    let logit = sample_term + config.weighting.trust_weight * trust
+        - config.weighting.anomaly_weight * anomaly_score;
+    let scaled_logit = logit / config.weighting.temperature;
+    if !scaled_logit.is_finite() {
+        return Err(TdawError::InvalidConfig(
+            "weighting logit must be finite for every accepted client".to_owned(),
+        ));
     }
 
-    let feasible_cap = requested_cap
-        .max(1.0 / accepted_indices.len() as f64)
-        .min(1.0);
-    let mut active = accepted_indices;
+    Ok(scaled_logit)
+}
+
+fn accepted_weight_logits(decisions: &[WeightDecision], config: &TdawConfig) -> Result<Vec<f64>> {
+    decisions
+        .iter()
+        .map(|decision| {
+            if decision.accepted {
+                weight_logit(
+                    decision.sample_count,
+                    decision.trust,
+                    decision.anomaly_score,
+                    config,
+                )
+            } else {
+                Ok(0.0)
+            }
+        })
+        .collect()
+}
+
+fn assign_stable_raw_weights(decisions: &mut [WeightDecision], logits: &[f64]) -> Result<()> {
+    if decisions.len() != logits.len() {
+        return Err(TdawError::DimensionMismatch {
+            expected: decisions.len(),
+            actual: logits.len(),
+        });
+    }
+    let maximum_logit = decisions
+        .iter()
+        .zip(logits)
+        .filter(|(decision, _)| decision.accepted)
+        .map(|(_, logit)| *logit)
+        .max_by(f64::total_cmp)
+        .ok_or(TdawError::NoAcceptedUpdates)?;
+
+    for (decision, logit) in decisions.iter_mut().zip(logits) {
+        if decision.accepted {
+            decision.raw_weight = (*logit - maximum_logit).exp();
+        }
+    }
+    Ok(())
+}
+
+fn capped_normalize_logits(
+    logits: &[f64],
+    accepted: &[bool],
+    requested_cap: f64,
+) -> Result<Vec<f64>> {
+    if logits.len() != accepted.len() {
+        return Err(TdawError::DimensionMismatch {
+            expected: logits.len(),
+            actual: accepted.len(),
+        });
+    }
+    if logits.iter().any(|logit| !logit.is_finite()) {
+        return Err(TdawError::InvalidConfig(
+            "weighting logits must be finite".to_owned(),
+        ));
+    }
+
+    let active: Vec<(usize, f64)> = logits
+        .iter()
+        .copied()
+        .zip(accepted)
+        .enumerate()
+        .filter_map(|(index, (logit, is_accepted))| is_accepted.then_some((index, logit)))
+        .collect();
+    capped_water_fill(
+        active,
+        logits.len(),
+        requested_cap,
+        |active, remaining_mass| {
+            let maximum_logit = active
+                .iter()
+                .map(|(_, logit)| *logit)
+                .max_by(f64::total_cmp)
+                .ok_or(TdawError::NoAcceptedUpdates)?;
+            let exp_sum: f64 = active
+                .iter()
+                .map(|(_, logit)| (*logit - maximum_logit).exp())
+                .sum();
+
+            Ok(active
+                .iter()
+                .map(|(index, logit)| {
+                    (
+                        *index,
+                        remaining_mass * (*logit - maximum_logit).exp() / exp_sum,
+                    )
+                })
+                .collect())
+        },
+    )
+}
+
+fn capped_water_fill<F>(
+    mut active: Vec<(usize, f64)>,
+    result_len: usize,
+    requested_cap: f64,
+    proposed_weights: F,
+) -> Result<Vec<f64>>
+where
+    F: Fn(&[(usize, f64)], f64) -> Result<Vec<(usize, f64)>>,
+{
+    let mut result = vec![0.0; result_len];
+    if active.is_empty() {
+        return Ok(result);
+    }
+
+    let feasible_cap = requested_cap.max(1.0 / active.len() as f64).min(1.0);
     let mut remaining_mass = 1.0;
 
     loop {
-        if active.is_empty() || remaining_mass <= 1.0e-15 {
-            break;
-        }
-        let total_raw: f64 = active.iter().map(|index| raw[*index].max(0.0)).sum();
-        let equal_fallback = total_raw <= 1.0e-15;
-        let active_len = active.len() as f64;
-        let offenders: Vec<usize> = active
+        let proposed = proposed_weights(&active, remaining_mass)?;
+        let offenders: Vec<usize> = proposed
             .iter()
-            .copied()
-            .filter(|index| {
-                let proposed = if equal_fallback {
-                    remaining_mass / active_len
-                } else {
-                    remaining_mass * raw[*index].max(0.0) / total_raw
-                };
-                proposed > feasible_cap + 1.0e-15
-            })
+            .filter_map(|(index, weight)| (*weight > feasible_cap + 1.0e-15).then_some(*index))
             .collect();
 
         if offenders.is_empty() {
-            for index in active {
-                result[index] = if equal_fallback {
-                    remaining_mass / active_len
-                } else {
-                    remaining_mass * raw[index].max(0.0) / total_raw
-                };
+            for (index, weight) in proposed {
+                *result.get_mut(index).ok_or(TdawError::DimensionMismatch {
+                    expected: result_len,
+                    actual: index.saturating_add(1),
+                })? = weight;
             }
-            break;
+            return Ok(result);
         }
 
         for index in &offenders {
-            result[*index] = feasible_cap;
+            *result.get_mut(*index).ok_or(TdawError::DimensionMismatch {
+                expected: result_len,
+                actual: index.saturating_add(1),
+            })? = feasible_cap;
             remaining_mass = (remaining_mass - feasible_cap).max(0.0);
         }
-        active.retain(|index| !offenders.contains(index));
+        active.retain(|(index, _)| !offenders.contains(index));
     }
-
-    result
 }
 
 fn validate_config(config: &TdawConfig) -> Result<()> {
-    if !(0.0..=1.0).contains(&config.temporal.rho) {
+    if !config.temporal.rho.is_finite() || !(0.0..=1.0).contains(&config.temporal.rho) {
         return Err(TdawError::InvalidConfig(
             "temporal.rho must be in [0, 1]".to_owned(),
         ));
@@ -324,25 +467,244 @@ fn validate_config(config: &TdawConfig) -> Result<()> {
             "temporal.worsening_penalty must exceed temporal.recovery_bonus".to_owned(),
         ));
     }
-    if !(0.0..=1.0).contains(&config.temporal.initial_trust) {
+    if !config.temporal.initial_trust.is_finite()
+        || !(0.0..=1.0).contains(&config.temporal.initial_trust)
+    {
         return Err(TdawError::InvalidConfig(
             "temporal.initial_trust must be in [0, 1]".to_owned(),
         ));
     }
-    if config.weighting.temperature <= 0.0 {
+    if !config.weighting.temperature.is_finite() || config.weighting.temperature <= 0.0 {
         return Err(TdawError::InvalidConfig(
             "weighting.temperature must be positive".to_owned(),
         ));
     }
-    if !(0.0..=1.0).contains(&config.weighting.max_weight) || config.weighting.max_weight == 0.0 {
+    if !config.weighting.max_weight.is_finite()
+        || !(0.0..=1.0).contains(&config.weighting.max_weight)
+        || config.weighting.max_weight == 0.0
+    {
         return Err(TdawError::InvalidConfig(
             "weighting.max_weight must be in (0, 1]".to_owned(),
         ));
     }
-    if config.scoring.epsilon <= 0.0 || config.aggregate.epsilon <= 0.0 {
+    if !config.scoring.epsilon.is_finite()
+        || config.scoring.epsilon <= 0.0
+        || !config.aggregate.epsilon.is_finite()
+        || config.aggregate.epsilon <= 0.0
+    {
         return Err(TdawError::InvalidConfig(
-            "epsilon values must be positive".to_owned(),
+            "epsilon values must be finite and positive".to_owned(),
+        ));
+    }
+    validate_scoring_config(config)?;
+    validate_weighting_config(config)?;
+    validate_aggregate_config(config)?;
+    Ok(())
+}
+
+fn validate_scoring_config(config: &TdawConfig) -> Result<()> {
+    let scoring = &config.scoring;
+    if !scoring.min_finite_ratio.is_finite() || scoring.min_finite_ratio != 1.0 {
+        return Err(TdawError::InvalidConfig(
+            "scoring.min_finite_ratio must equal 1.0 to reject every non-finite update".to_owned(),
+        ));
+    }
+    if !scoring.absolute_max_norm.is_finite() || scoring.absolute_max_norm <= 0.0 {
+        return Err(TdawError::InvalidConfig(
+            "scoring.absolute_max_norm must be finite and positive".to_owned(),
+        ));
+    }
+    validate_non_negative(
+        scoring.norm_z_soft,
+        "scoring.norm_z_soft must be finite and non-negative",
+    )?;
+    validate_positive(
+        scoring.norm_z_scale,
+        "scoring.norm_z_scale must be finite and positive",
+    )?;
+    if !scoring.min_cosine.is_finite() || !(-1.0..=1.0).contains(&scoring.min_cosine) {
+        return Err(TdawError::InvalidConfig(
+            "scoring.min_cosine must be finite and in [-1, 1]".to_owned(),
+        ));
+    }
+    validate_positive(
+        scoring.cosine_span,
+        "scoring.cosine_span must be finite and positive",
+    )?;
+    if !scoring.min_sign_agreement.is_finite() || !(0.0..=1.0).contains(&scoring.min_sign_agreement)
+    {
+        return Err(TdawError::InvalidConfig(
+            "scoring.min_sign_agreement must be finite and in [0, 1]".to_owned(),
+        ));
+    }
+    validate_positive(
+        scoring.sign_span,
+        "scoring.sign_span must be finite and positive",
+    )?;
+    validate_non_negative(
+        scoring.temporal_soft,
+        "scoring.temporal_soft must be finite and non-negative",
+    )?;
+    validate_positive(
+        scoring.temporal_scale,
+        "scoring.temporal_scale must be finite and positive",
+    )?;
+    if !scoring.validation_loss_soft.is_finite() {
+        return Err(TdawError::InvalidConfig(
+            "scoring.validation_loss_soft must be finite".to_owned(),
+        ));
+    }
+    validate_positive(
+        scoring.validation_loss_scale,
+        "scoring.validation_loss_scale must be finite and positive",
+    )?;
+    for (weight, name) in [
+        (scoring.norm_weight, "scoring.norm_weight"),
+        (scoring.direction_weight, "scoring.direction_weight"),
+        (scoring.sign_weight, "scoring.sign_weight"),
+        (scoring.temporal_weight, "scoring.temporal_weight"),
+        (scoring.validation_weight, "scoring.validation_weight"),
+    ] {
+        validate_non_negative(weight, &format!("{name} must be finite and non-negative"))?;
+    }
+    let total_weight = scoring.norm_weight
+        + scoring.direction_weight
+        + scoring.sign_weight
+        + scoring.temporal_weight
+        + scoring.validation_weight;
+    if !total_weight.is_finite() || total_weight <= 0.0 {
+        return Err(TdawError::InvalidConfig(
+            "scoring component weights must have a finite positive sum".to_owned(),
+        ));
+    }
+    if !scoring.reject_threshold.is_finite() || !(0.0..=1.0).contains(&scoring.reject_threshold) {
+        return Err(TdawError::InvalidConfig(
+            "scoring.reject_threshold must be finite and in [0, 1]".to_owned(),
         ));
     }
     Ok(())
 }
+
+fn validate_weighting_config(config: &TdawConfig) -> Result<()> {
+    for (value, name) in [
+        (config.weighting.sample_power, "weighting.sample_power"),
+        (config.weighting.trust_weight, "weighting.trust_weight"),
+        (config.weighting.anomaly_weight, "weighting.anomaly_weight"),
+    ] {
+        validate_non_negative(value, &format!("{name} must be finite and non-negative"))?;
+    }
+    Ok(())
+}
+
+fn validate_aggregate_config(config: &TdawConfig) -> Result<()> {
+    validate_positive(
+        config.aggregate.clip_factor,
+        "aggregate.clip_factor must be finite and positive",
+    )?;
+    if !config.aggregate.trimmed_fraction.is_finite()
+        || !(0.0..0.5).contains(&config.aggregate.trimmed_fraction)
+    {
+        return Err(TdawError::InvalidConfig(
+            "aggregate.trimmed_fraction must be finite and in [0, 0.5)".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
+fn validate_soft_evidence(item: &ClientEvidence) -> Result<()> {
+    let fingerprint = &item.fingerprint;
+    for (value, name) in [
+        (fingerprint.log_l2_norm, "fingerprint.log_l2_norm"),
+        (fingerprint.mean_abs, "fingerprint.mean_abs"),
+        (fingerprint.max_abs, "fingerprint.max_abs"),
+    ] {
+        if !value.is_finite() {
+            return Err(TdawError::InvalidConfig(format!("{name} must be finite")));
+        }
+    }
+    for (value, name) in [
+        (fingerprint.mean_abs, "fingerprint.mean_abs"),
+        (fingerprint.max_abs, "fingerprint.max_abs"),
+    ] {
+        if value < 0.0 {
+            return Err(TdawError::InvalidConfig(format!(
+                "{name} must be non-negative"
+            )));
+        }
+    }
+    validate_optional_range(
+        fingerprint.cosine_to_reference,
+        -1.0,
+        1.0,
+        "fingerprint.cosine_to_reference",
+    )?;
+    validate_optional_range(
+        fingerprint.sign_agreement,
+        0.0,
+        1.0,
+        "fingerprint.sign_agreement",
+    )?;
+    if let Some(distance) = fingerprint.temporal_distance
+        && (!distance.is_finite() || distance < 0.0)
+    {
+        return Err(TdawError::InvalidConfig(
+            "fingerprint.temporal_distance must be finite and non-negative".to_owned(),
+        ));
+    }
+    if let Some(delta) = fingerprint.validation_loss_delta
+        && !delta.is_finite()
+    {
+        return Err(TdawError::InvalidConfig(
+            "fingerprint.validation_loss_delta must be finite when present".to_owned(),
+        ));
+    }
+    Ok(())
+}
+
+fn validate_history(history: &ClientHistory) -> Result<()> {
+    for (value, name) in [
+        (history.trust, "client history trust"),
+        (history.last_anomaly, "client history last_anomaly"),
+        (history.anomaly_ema, "client history anomaly_ema"),
+    ] {
+        if !value.is_finite() || !(0.0..=1.0).contains(&value) {
+            return Err(TdawError::InvalidConfig(format!(
+                "{name} must be finite and in [0, 1]"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn validate_optional_range(
+    value: Option<f64>,
+    minimum: f64,
+    maximum: f64,
+    name: &str,
+) -> Result<()> {
+    if let Some(value) = value
+        && (!value.is_finite() || !(minimum..=maximum).contains(&value))
+    {
+        return Err(TdawError::InvalidConfig(format!(
+            "{name} must be finite and in [{minimum}, {maximum}] when present"
+        )));
+    }
+    Ok(())
+}
+
+fn validate_non_negative(value: f64, message: &str) -> Result<()> {
+    if !value.is_finite() || value < 0.0 {
+        return Err(TdawError::InvalidConfig(message.to_owned()));
+    }
+    Ok(())
+}
+
+fn validate_positive(value: f64, message: &str) -> Result<()> {
+    if !value.is_finite() || value <= 0.0 {
+        return Err(TdawError::InvalidConfig(message.to_owned()));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;

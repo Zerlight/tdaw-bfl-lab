@@ -5,7 +5,7 @@ Status markers: `[ ]` not started, `[-]` in progress, `[x]` complete. `P0`, `P1`
 ## Priority P0 — establish the scientific vertical slice
 
 - [x] Run `mise run bootstrap` on the target development machine and commit generated lockfiles (`uv.lock`, `pnpm-lock.yaml`, `Cargo.lock`).
-- [x] Run and fix `mise run test-core`; add missing deterministic edge-case tests.
+- [x] Finish and verify the Phase 1 Rust core: fingerprints, robust statistics, temporal weighting, capped normalization, clipping, robust baselines, and deterministic edge cases.
 - [x] Verify and fix the implemented local MNIST simulator in `apps/federation/src/tdaw_fl/local_sim.py` under the pinned toolchain.
 - [x] Make the PyO3 bridge the default path for `aggregation.method = "tdaw"`; fail clearly if it is unavailable.
 - [x] Event and summary emission are implemented; validate produced events during the first smoke run.

@@ -43,12 +43,15 @@ q_i^t
 
 Without a server-root reference or candidate validation, a same-norm sign flip may be weakly observable in round 1. The default smoke profile therefore enables server validation; an attack-free warm-up or root-direction bootstrap is an explicit alternative experiment.
 
+Temporal drift always compares the log norm, mean absolute value, and maximum absolute value. Optional direction, sign-agreement, and validation components contribute only when that component is present in both the current and previous fingerprints. Missing optional evidence is omitted rather than treated as zero, so a reference or validation signal becoming available does not itself create artificial drift.
+
 Hard gates run before soft scoring:
 
 - reject any update with NaN/Inf;
 - reject dimension mismatch;
 - reject absurd absolute norm above a configured safety cap;
-- optionally reject exact-zero updates after a warm-up period.
+- optionally reject exact-zero updates after
+  `min_rounds_before_zero_reject` prior observations.
 
 Hard-gated updates are excluded from round statistics and soft scoring, cannot be restored by the fallback policy, and do not advance `ClientHistory` in the Rust core. Their decisions use zero component scores, `anomaly_score = 1` as a hard-rejection sentinel, zero innovation, unchanged trust, and an authoritative hard-gate reason code.
 
@@ -147,6 +150,8 @@ For accepted clients:
 \qquad
 w_i^t = \frac{\hat{w}_i^t}{\sum_j \hat{w}_j^t}.
 \]
+
+The implementation subtracts the maximum accepted scaled logit from every accepted scaled logit before exponentiation. This common shift is mathematically neutral for normalization and capped water-filling while preventing overflow; reported raw weights are therefore finite relative weights rather than the unscaled exponential values.
 
 Apply a maximum client-weight cap through water-filling normalization. Reject when a hard gate fires or `a_i^t >= reject_threshold` after any configured warm-up.
 
