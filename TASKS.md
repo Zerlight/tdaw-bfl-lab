@@ -16,10 +16,10 @@ Status markers: `[ ]` not started, `[-]` in progress, `[x]` complete.
 
 - [x] Add Gaussian/random-update and label-flip attacks.
 - [x] Add deterministic IID and Dirichlet partition manifests.
-- [ ] Add current-round fingerprint-only and temporal-EMA ablations.
-- [ ] Compute detection TPR/FPR, honest rejection rate, malicious weight mass, and oracle honest-mean distance.
-- [ ] Separate model training, server validation, fingerprinting, weighting, aggregation, serialization, and bridge timings.
-- [ ] Add experiment sweep scripts for malicious fractions and non-IID levels.
+- [x] Add current-round fingerprint-only and temporal-EMA ablations.
+- [x] Compute detection TPR/FPR, honest rejection rate, malicious weight mass, and oracle honest-mean distance.
+- [x] Separate model training, server validation, fingerprinting, weighting, aggregation, serialization, and bridge timings.
+- [x] Add experiment sweep scripts for malicious fractions and non-IID levels.
 
 ## P1 — Flower visible-update mode
 

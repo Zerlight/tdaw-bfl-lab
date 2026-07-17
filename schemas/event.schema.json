@@ -6,7 +6,7 @@
   "additionalProperties": false,
   "required": ["schema_version", "event_id", "run_id", "timestamp_utc", "event_type", "round", "payload"],
   "properties": {
-    "schema_version": { "const": "1.0.0" },
+    "schema_version": { "enum": ["1.0.0", "2.0.0"] },
     "event_id": { "type": "string", "format": "uuid" },
     "run_id": { "type": "string", "format": "uuid" },
     "timestamp_utc": { "type": "string", "format": "date-time" },
@@ -24,8 +24,398 @@
     "round": { "type": ["integer", "null"], "minimum": 1 },
     "payload": {
       "type": "object",
-      "description": "Versioned event-specific derived data. Full model tensors and complete updates are forbidden.",
-      "additionalProperties": true
+      "description": "Versioned event-specific derived data. Full model tensors and complete updates are forbidden."
     }
-  }
+  },
+  "$defs": {
+    "tdaw_variant": {
+      "type": ["string", "null"],
+      "enum": ["full", "fingerprint_only", "temporal_ema", null]
+    },
+    "detector": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "available",
+        "reason",
+        "low_weight_threshold",
+        "malicious_support",
+        "honest_support",
+        "honest_rejection_rate",
+        "accepted_count",
+        "tpr",
+        "fpr",
+        "precision",
+        "f1",
+        "malicious_weight_mass",
+        "weight_entropy"
+      ],
+      "properties": {
+        "available": { "type": "boolean" },
+        "reason": { "type": ["string", "null"] },
+        "low_weight_threshold": { "type": "number", "minimum": 0, "maximum": 1 },
+        "malicious_support": { "type": "integer", "minimum": 0 },
+        "honest_support": { "type": "integer", "minimum": 0 },
+        "honest_rejection_rate": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "accepted_count": { "type": "integer", "minimum": 0 },
+        "tpr": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "fpr": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "precision": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "f1": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "malicious_weight_mass": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "weight_entropy": { "type": ["number", "null"], "minimum": 0 }
+      }
+    },
+    "timing_ms": {
+      "type": "object",
+      "additionalProperties": { "type": "number", "minimum": 0 },
+      "required": [
+        "model_training",
+        "attack_injection",
+        "server_validation",
+        "aggregation_wall",
+        "test_evaluation",
+        "round_wall",
+        "python_array_conversion"
+      ],
+      "properties": {
+        "model_training": { "type": "number", "minimum": 0 },
+        "attack_injection": { "type": "number", "minimum": 0 },
+        "server_validation": { "type": "number", "minimum": 0 },
+        "aggregation_wall": { "type": "number", "minimum": 0 },
+        "test_evaluation": { "type": "number", "minimum": 0 },
+        "round_wall": { "type": "number", "minimum": 0 },
+        "python_array_conversion": { "type": "number", "minimum": 0 },
+        "python_input_json_serialization": { "type": "number", "minimum": 0 },
+        "python_output_json_deserialization": { "type": "number", "minimum": 0 },
+        "bridge_call_wall": { "type": "number", "minimum": 0 },
+        "bridge_total_wall": { "type": "number", "minimum": 0 },
+        "rust_input_copy": { "type": "number", "minimum": 0 },
+        "rust_input_json_deserialization": { "type": "number", "minimum": 0 },
+        "rust_fingerprinting": { "type": "number", "minimum": 0 },
+        "rust_scoring_weighting": { "type": "number", "minimum": 0 },
+        "rust_aggregation": { "type": "number", "minimum": 0 },
+        "rust_output_array_conversion": { "type": "number", "minimum": 0 },
+        "rust_output_json_serialization": { "type": "number", "minimum": 0 },
+        "baseline_aggregation": { "type": "number", "minimum": 0 },
+        "baseline_total_wall": { "type": "number", "minimum": 0 }
+      }
+    },
+    "run_started_payload": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "configuration_hash",
+        "seed",
+        "mode",
+        "device",
+        "model",
+        "model_parameter_count",
+        "aggregation_method",
+        "aggregation_variant",
+        "low_weight_threshold",
+        "malicious_client_ids",
+        "partition_manifest_hash",
+        "data_loading_ms",
+        "runtime"
+      ],
+      "properties": {
+        "configuration_hash": { "type": "string" },
+        "seed": { "type": "integer", "minimum": 0 },
+        "mode": { "enum": ["local-research", "flower-visible", "flower-secaggplus"] },
+        "device": { "type": "string" },
+        "model": { "type": "string" },
+        "model_parameter_count": { "type": "integer", "minimum": 1 },
+        "aggregation_method": { "enum": ["fedavg", "coordinate_median", "trimmed_mean", "tdaw"] },
+        "aggregation_variant": { "$ref": "#/$defs/tdaw_variant" },
+        "low_weight_threshold": { "type": "number", "minimum": 0, "maximum": 1 },
+        "malicious_client_ids": {
+          "type": "array",
+          "items": { "type": "string" },
+          "uniqueItems": true
+        },
+        "partition_manifest_hash": { "type": "string" },
+        "data_loading_ms": { "type": "number", "minimum": 0 },
+        "runtime": { "type": "object" }
+      }
+    },
+    "round_started_payload": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["selected_client_ids", "global_model_checksum", "learning_rate", "local_epochs"],
+      "properties": {
+        "selected_client_ids": {
+          "type": "array",
+          "items": { "type": "string" },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "global_model_checksum": { "type": "string" },
+        "learning_rate": { "type": "number", "exclusiveMinimum": 0 },
+        "local_epochs": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "client_decision_payload": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "client_id",
+        "sample_count",
+        "is_malicious_ground_truth",
+        "is_configured_malicious_client",
+        "attack_type_ground_truth",
+        "accepted",
+        "reason_codes",
+        "fingerprint",
+        "component_scores",
+        "anomaly_score",
+        "anomaly_innovation",
+        "trust",
+        "weight",
+        "weight_is_defined",
+        "training"
+      ],
+      "properties": {
+        "client_id": { "type": "string" },
+        "sample_count": { "type": "integer", "minimum": 0 },
+        "is_malicious_ground_truth": { "type": "boolean" },
+        "is_configured_malicious_client": { "type": "boolean" },
+        "attack_type_ground_truth": { "type": "string" },
+        "accepted": { "type": "boolean" },
+        "reason_codes": { "type": "array", "items": { "type": "string" } },
+        "fingerprint": { "type": ["object", "null"], "additionalProperties": true },
+        "component_scores": { "type": "object", "additionalProperties": true },
+        "anomaly_score": { "type": "number", "minimum": 0, "maximum": 1 },
+        "anomaly_innovation": { "type": "number" },
+        "trust": { "type": "number", "minimum": 0, "maximum": 1 },
+        "weight": { "type": "number", "minimum": 0, "maximum": 1 },
+        "weight_is_defined": { "type": "boolean" },
+        "training": { "type": "object", "additionalProperties": true }
+      }
+    },
+    "round_aggregated_payload": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "aggregation_method",
+        "aggregation_variant",
+        "aggregation_backend",
+        "accepted_count",
+        "rejected_count",
+        "used_fallback",
+        "detector",
+        "diagnostics",
+        "oracle_honest_mean_distance",
+        "timing_ms",
+        "approximate_communication_bytes"
+      ],
+      "properties": {
+        "aggregation_method": { "enum": ["fedavg", "coordinate_median", "trimmed_mean", "tdaw"] },
+        "aggregation_variant": { "$ref": "#/$defs/tdaw_variant" },
+        "aggregation_backend": {
+          "enum": ["rust_tdaw", "numpy", "rust_bridge", "numpy_fallback"]
+        },
+        "accepted_count": { "type": "integer", "minimum": 0 },
+        "rejected_count": { "type": "integer", "minimum": 0 },
+        "used_fallback": { "type": "boolean" },
+        "detector": { "$ref": "#/$defs/detector" },
+        "diagnostics": { "type": "object", "additionalProperties": true },
+        "oracle_honest_mean_distance": { "type": ["number", "null"], "minimum": 0 },
+        "timing_ms": { "$ref": "#/$defs/timing_ms" },
+        "approximate_communication_bytes": { "type": "integer", "minimum": 0 }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "aggregation_method": { "const": "tdaw" } },
+            "required": ["aggregation_method"]
+          },
+          "then": {
+            "properties": {
+              "aggregation_variant": {
+                "enum": ["full", "fingerprint_only", "temporal_ema"]
+              },
+              "aggregation_backend": { "const": "rust_tdaw" },
+              "timing_ms": {
+                "required": [
+                  "python_input_json_serialization",
+                  "python_output_json_deserialization",
+                  "bridge_call_wall",
+                  "bridge_total_wall",
+                  "rust_input_copy",
+                  "rust_input_json_deserialization",
+                  "rust_fingerprinting",
+                  "rust_scoring_weighting",
+                  "rust_aggregation",
+                  "rust_output_array_conversion",
+                  "rust_output_json_serialization"
+                ]
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "aggregation_variant": { "const": null },
+              "aggregation_backend": {
+                "enum": ["numpy", "rust_bridge", "numpy_fallback"]
+              },
+              "timing_ms": {
+                "required": ["baseline_aggregation", "baseline_total_wall"]
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": { "aggregation_method": { "const": "fedavg" } },
+            "required": ["aggregation_method"]
+          },
+          "then": { "properties": { "aggregation_backend": { "const": "numpy" } } }
+        }
+      ]
+    },
+    "evaluation_payload": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["split", "loss", "accuracy", "examples", "duration_ms"],
+      "properties": {
+        "split": { "enum": ["test", "validation_before_round"] },
+        "loss": { "type": "number" },
+        "accuracy": { "type": "number", "minimum": 0, "maximum": 1 },
+        "examples": { "type": "integer", "minimum": 0 },
+        "duration_ms": { "type": "number", "minimum": 0 }
+      }
+    },
+    "run_completed_payload": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["status", "final_accuracy", "best_accuracy", "duration_ms", "summary_path"],
+      "properties": {
+        "status": { "const": "completed" },
+        "final_accuracy": { "type": "number", "minimum": 0, "maximum": 1 },
+        "best_accuracy": { "type": "number", "minimum": 0, "maximum": 1 },
+        "duration_ms": { "type": "number", "minimum": 0 },
+        "summary_path": { "type": "string" }
+      }
+    },
+    "run_failed_payload": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["status", "duration_ms", "error_code", "error_message", "summary_path"],
+      "properties": {
+        "status": { "const": "failed" },
+        "duration_ms": { "type": "number", "minimum": 0 },
+        "error_code": { "type": "string" },
+        "error_message": { "type": "string" },
+        "summary_path": { "type": "string" }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "schema_version": { "const": "2.0.0" },
+          "event_type": { "const": "run_started" }
+        },
+        "required": ["schema_version", "event_type"]
+      },
+      "then": {
+        "properties": {
+          "round": { "const": null },
+          "payload": { "$ref": "#/$defs/run_started_payload" }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "schema_version": { "const": "2.0.0" },
+          "event_type": { "const": "round_started" }
+        },
+        "required": ["schema_version", "event_type"]
+      },
+      "then": {
+        "properties": {
+          "round": { "type": "integer", "minimum": 1 },
+          "payload": { "$ref": "#/$defs/round_started_payload" }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "schema_version": { "const": "2.0.0" },
+          "event_type": { "const": "client_decision" }
+        },
+        "required": ["schema_version", "event_type"]
+      },
+      "then": {
+        "properties": {
+          "round": { "type": "integer", "minimum": 1 },
+          "payload": { "$ref": "#/$defs/client_decision_payload" }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "schema_version": { "const": "2.0.0" },
+          "event_type": { "const": "round_aggregated" }
+        },
+        "required": ["schema_version", "event_type"]
+      },
+      "then": {
+        "properties": {
+          "round": { "type": "integer", "minimum": 1 },
+          "payload": { "$ref": "#/$defs/round_aggregated_payload" }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "schema_version": { "const": "2.0.0" },
+          "event_type": { "const": "evaluation" }
+        },
+        "required": ["schema_version", "event_type"]
+      },
+      "then": {
+        "properties": {
+          "round": { "type": "integer", "minimum": 1 },
+          "payload": { "$ref": "#/$defs/evaluation_payload" }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "schema_version": { "const": "2.0.0" },
+          "event_type": { "const": "run_completed" }
+        },
+        "required": ["schema_version", "event_type"]
+      },
+      "then": {
+        "properties": {
+          "round": { "const": null },
+          "payload": { "$ref": "#/$defs/run_completed_payload" }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "schema_version": { "const": "2.0.0" },
+          "event_type": { "const": "run_failed" }
+        },
+        "required": ["schema_version", "event_type"]
+      },
+      "then": {
+        "properties": {
+          "round": { "const": null },
+          "payload": { "$ref": "#/$defs/run_failed_payload" }
+        }
+      }
+    }
+  ]
 }

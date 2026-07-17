@@ -29,11 +29,13 @@ GET    /api/v1/experiments/{id}/artifacts
 
 The startup API implements only lifecycle scaffolding. Codex should add SQLite and process supervision before connecting the UI to real runs.
 
+`RoundMetric` mirrors the aggregation method/variant/backend, detector object, oracle distance, and named timing breakdown from `round_aggregated`. `ClientDecision` always includes `weight_is_defined`; consumers must not interpret the numeric `weight` placeholder as a contribution when that flag is false.
+
 ## JSONL event envelope
 
 ```json
 {
-  "schema_version": "1.0.0",
+  "schema_version": "2.0.0",
   "event_id": "uuid",
   "run_id": "uuid",
   "timestamp_utc": "2026-07-17T12:34:56.789Z",
@@ -53,7 +55,9 @@ Payload:
 - seed;
 - mode;
 - model parameter count;
-- selected malicious client IDs;
+- aggregation method and nullable TDAW variant;
+- declared low-weight threshold;
+- configured malicious client IDs;
 - partition manifest hash;
 - runtime versions.
 
@@ -74,6 +78,7 @@ Payload fields:
   "client_id": "client-03",
   "sample_count": 5920,
   "is_malicious_ground_truth": false,
+  "is_configured_malicious_client": true,
   "attack_type_ground_truth": "none",
   "accepted": true,
   "reason_codes": [],
@@ -104,26 +109,49 @@ Payload fields:
 
 For a hard-gated update, `reason_codes` are authoritative: component scores are zero, `anomaly_score` is the hard-rejection sentinel `1`, innovation is zero, and Rust `ClientHistory` remains unchanged because soft scoring did not run.
 
-Ground-truth malicious fields are simulator-only evaluation labels and must never be passed into the Rust scoring function. For coordinate median and trimmed mean, `weight_is_defined` is false because those aggregators do not expose a meaningful per-client contribution weight; do not compute malicious-weight-mass or detector TPR/FPR from diagnostic placeholder values.
+Ground-truth malicious fields are simulator-only evaluation labels and must never be passed into the Rust scoring function. `is_malicious_ground_truth` means the configured attack is active for this client in this round. `is_configured_malicious_client` records persistent attacker assignment separately; an inactive on-off attacker is currently honest for metrics and has `attack_type_ground_truth = "none"`.
+
+`weight_is_defined` is required. It is true for TDAW and FedAvg, and false for coordinate median and trimmed mean because those aggregators do not expose a meaningful per-client contribution weight. When it is false, `weight` is only a diagnostic placeholder.
+
+### Detector semantics
+
+The declared `aggregation.low_weight_threshold` defaults to `0.01` and is copied into every detector result. With defined weights, a detector-positive client is rejected (`accepted = false`) or has `weight <= low_weight_threshold`. TPR uses currently active malicious clients as positive support; FPR uses all currently honest selected clients as negative support. `honest_rejection_rate` is narrower than FPR: it counts only currently honest clients with `accepted = false`, not accepted clients whose weight is below the threshold.
+
+Support and availability rules are explicit:
+
+- `tpr` is `null` when `malicious_support = 0`;
+- `fpr` and `honest_rejection_rate` are `null` when `honest_support = 0`;
+- `precision` is `null` when there are no detector-positive clients, and `f1` is `null` when precision or TPR is unavailable;
+- with zero malicious support, `malicious_weight_mass` is the defined empty sum `0`;
+- if any contribution weight is undefined, `available = false` and TPR/FPR, precision/F1, malicious weight mass, and weight entropy are `null`; support counts, accepted count, and strict honest rejection remain defined when their support exists.
 
 ### `round_aggregated`
 
-Payload:
+Payload fields:
 
-- accepted/rejected counts;
-- fallback policy used;
-- weight entropy;
-- malicious weight mass, simulator evaluation only;
-- aggregate norm;
-- oracle honest-mean distance, simulator evaluation only;
-- timing breakdown;
-- approximate communication bytes.
+- `aggregation_method`: `fedavg`, `coordinate_median`, `trimmed_mean`, or `tdaw`;
+- `aggregation_variant`: `full`, `fingerprint_only`, or `temporal_ema` for TDAW; `null` for baselines;
+- `aggregation_backend`: `rust_tdaw` for TDAW, `numpy` for FedAvg, `rust_bridge` for a Rust robust baseline, or `numpy_fallback` for its explicitly enabled fallback;
+- `accepted_count`, `rejected_count`, and `used_fallback`;
+- `detector`, containing the metrics and support/availability fields defined above;
+- `diagnostics`, containing aggregation-specific derived values such as aggregate norm, clipping radius, and clipped clients;
+- `oracle_honest_mean_distance`, simulator evaluation only;
+- `timing_ms`;
+- `approximate_communication_bytes`.
+
+The oracle is the sample-count-weighted mean of the submitted model deltas from selected clients that are currently honest in that round. It uses the same submitted batch as the evaluated aggregator and is `null` when there is no currently honest selected client. `oracle_honest_mean_distance` is the L2 distance between the actual aggregate and that oracle.
+
+All `timing_ms` values are milliseconds. Every method emits `model_training`, `attack_injection`, `server_validation`, `aggregation_wall`, `test_evaluation`, `round_wall`, and `python_array_conversion`. `model_training` sums complete per-client `train_local` call walls; `server_validation` sums complete base/candidate evaluation call walls.
+
+TDAW also emits `python_input_json_serialization`, `python_output_json_deserialization`, `bridge_call_wall`, `bridge_total_wall`, `rust_input_copy`, `rust_input_json_deserialization`, `rust_fingerprinting`, `rust_scoring_weighting`, `rust_aggregation`, `rust_output_array_conversion`, and `rust_output_json_serialization`. Baselines instead emit `baseline_aggregation` and `baseline_total_wall`.
+
+Wall totals overlap leaf phases and must not be added or stacked with their children. In particular, `bridge_call_wall` contains the Rust phases, `bridge_total_wall` contains the bridge path, and `aggregation_wall` contains the selected aggregation path. `round_wall` runs from client selection through diagnostics and client-decision emission; final aggregate/evaluation event writes occur afterward.
 
 ### `evaluation`
 
 Payload:
 
-- split (`validation` or `test`);
+- split (`validation_before_round` or `test`);
 - loss;
 - accuracy;
 - optional per-class accuracy.
@@ -140,4 +168,4 @@ Payload:
 
 ## Compatibility
 
-Additive optional fields are allowed within a major schema version. Removing or changing field meaning requires a major version change. Frontend parsing should use Zod and display an explicit unsupported-schema message rather than guessing.
+Additive optional fields are allowed within a major schema version. Removing, requiring previously optional payload fields, or changing field meaning requires a major version change. Event version `2.0.0` introduces the required aggregation, detector, and timing contracts above. `schemas/event.schema.json` still accepts legacy `1.0.0` envelopes without applying the new payload requirements so historical runs remain readable. Frontend parsing should use Zod and display an explicit unsupported-schema message rather than guessing.

@@ -8,10 +8,16 @@ from tdaw_fl.config import AttackConfig
 
 def test_malicious_selection_is_deterministic() -> None:
     client_ids = [f"client-{index}" for index in range(10)]
-    assert select_malicious_clients(client_ids, 0.2, 42) == select_malicious_clients(
-        client_ids, 0.2, 42
-    )
-    assert len(select_malicious_clients(client_ids, 0.2, 42)) == 2
+    zero_percent = select_malicious_clients(client_ids, 0.0, 42)
+    twenty_percent = select_malicious_clients(client_ids, 0.2, 42)
+    forty_percent = select_malicious_clients(client_ids, 0.4, 42)
+
+    assert zero_percent == set()
+    assert twenty_percent == select_malicious_clients(client_ids, 0.2, 42)
+    assert forty_percent == select_malicious_clients(client_ids, 0.4, 42)
+    assert len(twenty_percent) == 2
+    assert len(forty_percent) == 4
+    assert twenty_percent < forty_percent
 
 
 def test_sign_flip_attack() -> None:

@@ -67,12 +67,43 @@
         "method": { "enum": ["fedavg", "coordinate_median", "trimmed_mean", "tdaw"] },
         "trim_fraction": { "type": "number", "minimum": 0, "exclusiveMaximum": 0.5 },
         "server_validation": { "type": "boolean" },
+        "tdaw_variant": {
+          "type": ["string", "null"],
+          "enum": ["full", "fingerprint_only", "temporal_ema", null],
+          "description": "Named TDAW ablation. Baseline methods omit this field or set it to null."
+        },
+        "low_weight_threshold": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "default": 0.01,
+          "description": "A defined client weight at or below this threshold is a detector-positive decision."
+        },
         "tdaw": {
           "type": "object",
           "description": "Partial Rust TDAW configuration; omitted fields use versioned Rust defaults.",
           "additionalProperties": true
         }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "method": { "const": "tdaw" } },
+            "required": ["method"]
+          },
+          "then": {
+            "required": ["tdaw_variant"],
+            "properties": {
+              "tdaw_variant": {
+                "enum": ["full", "fingerprint_only", "temporal_ema"]
+              }
+            }
+          },
+          "else": {
+            "properties": { "tdaw_variant": { "type": "null" } }
+          }
+        }
+      ]
     },
     "attack": {
       "type": "object",

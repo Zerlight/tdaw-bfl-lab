@@ -69,8 +69,16 @@ Does a history-aware weighting rule that reacts to the **change** in a client's 
 - IID and Dirichlet non-IID partitions (`alpha = 1.0`, `0.3`).
 - 0%, 20%, and 40% malicious clients.
 - Attacks: sign flip/scaling, Gaussian update, and label flip.
-- Aggregators: FedAvg, coordinate median, trimmed mean, fingerprint-only weighting, temporal weighting.
+- Aggregators: FedAvg, coordinate median, trimmed mean, fingerprint-only weighting, temporal EMA weighting, and full temporal-difference weighting.
 - Metrics: clean accuracy/loss, attack success where applicable, TPR/FPR, malicious weight mass, honest rejection rate, update-distance diagnostics, wall-clock time, algorithm time, and approximate communication bytes.
+
+The committed fingerprint-only, temporal-EMA, and full sign-flip configs form a matched ablation trio. After the smoke run is healthy, run the paired coverage matrix with:
+
+```bash
+mise run run-sweep
+```
+
+The sweep holds the base config fixed while crossing three malicious fractions (`0`, `0.2`, `0.4`) with IID, Dirichlet `alpha = 1.0`, and Dirichlet `alpha = 0.3`. It writes nine resolved runs and consolidated `summary.json` and `summary.csv` tables under `.data/sweeps/`.
 
 ## Important terminology
 

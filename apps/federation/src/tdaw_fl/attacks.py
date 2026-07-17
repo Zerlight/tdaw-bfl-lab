@@ -16,7 +16,7 @@ def select_malicious_clients(client_ids: Sequence[str], fraction: float, seed: i
     if count == 0:
         return set()
     rng = np.random.default_rng(seed)
-    selected = rng.choice(np.asarray(client_ids), size=count, replace=False)
+    selected = rng.permutation(np.asarray(client_ids))[:count]
     return {str(client_id) for client_id in selected.tolist()}
 
 

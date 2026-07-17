@@ -35,11 +35,14 @@ On macOS arm64 under the pinned mise toolchain:
 - frozen bootstrap and the PyO3 editable extension build pass;
 - repository validation and environment doctor pass, including Flower, Ray, PyTorch, torchvision, and the Rust bridge;
 - Rust formatting, Clippy with warnings denied, workspace tests, and native core/API builds pass;
-- Python formatting, Ruff, strict mypy, and all 12 tests pass;
+- Python formatting, Ruff, strict mypy, and all 55 tests pass;
 - Next.js formatting, ESLint, typecheck, and production build pass;
 - the deterministic five-round MNIST sign-flip smoke experiment completes, records the Git commit and environment, and emits 47 schema-valid events.
+- the matched fingerprint-only, temporal-EMA, and full sign-flip ablations complete with distinct state paths and the declared detector, oracle, and timing fields;
+- the paired nine-case malicious-fraction/non-IID sweep completes with nested attacker sets, matching partition-manifest hashes across each data level, checkpointed JSON/CSV summaries, and captured child logs;
+- 564 fresh version `2.0.0` events from the matched ablations and sweep validate against `schemas/event.schema.json`, while historical version `1.0.0` events remain accepted.
 
-The target-machine setup baseline is verified. The separate algorithm edge-case coverage backlog remains in `TASKS.md`.
+The target-machine setup baseline and P1 experiment-coverage slice are verified. Remaining Flower, control API, dashboard, and SecAgg+ work stays tracked in `TASKS.md`.
 
 ## First Codex objective
 

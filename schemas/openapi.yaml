@@ -148,25 +148,124 @@ components:
         updated_at_utc: { type: string, format: date-time }
     RoundMetric:
       type: object
-      required: [round, test_accuracy, test_loss]
+      required:
+        - round
+        - test_accuracy
+        - test_loss
+        - aggregation_method
+        - aggregation_variant
+        - aggregation_backend
+        - detector
+        - oracle_honest_mean_distance
+        - timing_ms
       properties:
         round: { type: integer, minimum: 1 }
         test_accuracy: { type: number, minimum: 0, maximum: 1 }
         test_loss: { type: number }
-        malicious_weight_mass: { type: number, minimum: 0, maximum: 1 }
-        fpr: { type: number, minimum: 0, maximum: 1 }
-        aggregation_ms: { type: number, minimum: 0 }
+        aggregation_method:
+          enum: [fedavg, coordinate_median, trimmed_mean, tdaw]
+        aggregation_variant: { $ref: "#/components/schemas/AggregationVariant" }
+        aggregation_backend:
+          enum: [rust_tdaw, numpy, rust_bridge, numpy_fallback]
+        detector: { $ref: "#/components/schemas/DetectorMetrics" }
+        oracle_honest_mean_distance:
+          type: [number, "null"]
+          minimum: 0
+        timing_ms: { $ref: "#/components/schemas/TimingBreakdown" }
+        approximate_communication_bytes: { type: integer, minimum: 0 }
     ClientDecision:
       type: object
-      required: [client_id, accepted, anomaly_score, trust, weight]
+      required: [client_id, accepted, anomaly_score, trust, weight, weight_is_defined]
       properties:
         client_id: { type: string }
+        sample_count: { type: integer, minimum: 0 }
+        is_malicious_ground_truth: { type: boolean }
+        is_configured_malicious_client: { type: boolean }
+        attack_type_ground_truth: { type: string }
         accepted: { type: boolean }
+        reason_codes:
+          type: array
+          items: { type: string }
+        component_scores: { type: object, additionalProperties: true }
         anomaly_score: { type: number, minimum: 0, maximum: 1 }
         anomaly_innovation: { type: number }
         trust: { type: number, minimum: 0, maximum: 1 }
-        weight: { type: number, minimum: 0, maximum: 1 }
+        weight:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: Numeric contribution weight or a diagnostic placeholder when weight_is_defined is false.
+        weight_is_defined:
+          type: boolean
+          description: False when the aggregator has no meaningful per-client contribution weight.
         fingerprint: { type: [object, "null"], additionalProperties: true }
+    AggregationVariant:
+      type: [string, "null"]
+      enum: [full, fingerprint_only, temporal_ema, null]
+      description: Named TDAW ablation; null for non-TDAW baselines.
+    DetectorMetrics:
+      type: object
+      additionalProperties: false
+      required:
+        - available
+        - reason
+        - low_weight_threshold
+        - malicious_support
+        - honest_support
+        - honest_rejection_rate
+        - accepted_count
+        - tpr
+        - fpr
+        - precision
+        - f1
+        - malicious_weight_mass
+        - weight_entropy
+      properties:
+        available: { type: boolean }
+        reason: { type: [string, "null"] }
+        low_weight_threshold: { type: number, minimum: 0, maximum: 1 }
+        malicious_support: { type: integer, minimum: 0 }
+        honest_support: { type: integer, minimum: 0 }
+        honest_rejection_rate: { type: [number, "null"], minimum: 0, maximum: 1 }
+        accepted_count: { type: integer, minimum: 0 }
+        tpr: { type: [number, "null"], minimum: 0, maximum: 1 }
+        fpr: { type: [number, "null"], minimum: 0, maximum: 1 }
+        precision: { type: [number, "null"], minimum: 0, maximum: 1 }
+        f1: { type: [number, "null"], minimum: 0, maximum: 1 }
+        malicious_weight_mass: { type: [number, "null"], minimum: 0, maximum: 1 }
+        weight_entropy: { type: [number, "null"], minimum: 0 }
+    TimingBreakdown:
+      type: object
+      additionalProperties: false
+      required:
+        - model_training
+        - attack_injection
+        - server_validation
+        - aggregation_wall
+        - test_evaluation
+        - round_wall
+        - python_array_conversion
+      properties:
+        model_training: { type: number, minimum: 0 }
+        attack_injection: { type: number, minimum: 0 }
+        server_validation: { type: number, minimum: 0 }
+        aggregation_wall: { type: number, minimum: 0 }
+        test_evaluation: { type: number, minimum: 0 }
+        round_wall: { type: number, minimum: 0 }
+        python_array_conversion: { type: number, minimum: 0 }
+        python_input_json_serialization: { type: number, minimum: 0 }
+        python_output_json_deserialization: { type: number, minimum: 0 }
+        bridge_call_wall: { type: number, minimum: 0 }
+        bridge_total_wall: { type: number, minimum: 0 }
+        rust_input_copy: { type: number, minimum: 0 }
+        rust_input_json_deserialization: { type: number, minimum: 0 }
+        rust_fingerprinting: { type: number, minimum: 0 }
+        rust_scoring_weighting: { type: number, minimum: 0 }
+        rust_aggregation: { type: number, minimum: 0 }
+        rust_output_array_conversion: { type: number, minimum: 0 }
+        rust_output_json_serialization: { type: number, minimum: 0 }
+        baseline_aggregation: { type: number, minimum: 0 }
+        baseline_total_wall: { type: number, minimum: 0 }
   responses:
     BadRequest:
       description: Invalid request

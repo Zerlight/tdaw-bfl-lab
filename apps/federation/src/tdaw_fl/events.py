@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import importlib
 import importlib.metadata
 import json
 import platform
@@ -35,7 +36,7 @@ class EventWriter:
         self, event_type: str, round_number: int | None, payload: dict[str, Any]
     ) -> dict[str, Any]:
         event = {
-            "schema_version": "1.0.0",
+            "schema_version": "2.0.0",
             "event_id": str(uuid.uuid4()),
             "run_id": self.run_id,
             "timestamp_utc": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
@@ -69,7 +70,7 @@ def environment_snapshot() -> dict[str, Any]:
         except importlib.metadata.PackageNotFoundError:
             packages[name] = None
     try:
-        import tdaw_py
+        tdaw_py = importlib.import_module("tdaw_py")
 
         rust_extension = tdaw_py.core_version()
     except Exception as error:

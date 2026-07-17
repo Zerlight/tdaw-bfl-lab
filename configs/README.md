@@ -8,5 +8,10 @@ All committed experiments must be reproducible from one configuration file and o
 - `tdaw-onoff-signflip.toml`: on/off attacker scenario for the temporal component.
 - `tdaw-fingerprint-only-signflip.toml`: current-round ablation with no per-client temporal feature or trust memory.
 - `tdaw-ema-signflip.toml`: trust-memory ablation without the anomaly-innovation penalty/recovery term.
+- `tdaw-full-signflip.toml`: full innovation/hysteresis ablation matched to the fingerprint-only and EMA sign-flip configs.
 
 For a fair comparison, copy a config and change only `run.name` and the intended independent variable. The partition manifest and malicious-client selection are deterministic from `run.seed`.
+
+The three `tdaw-*-signflip.toml` ablation configs use the same seed, workload, attack, validation, scoring, weighting, and clipping settings. Fingerprint-only uses `rho = 0`; EMA changes only `rho` to `0.8`; full changes only the innovation penalty/recovery coefficients to `0.25` and `0.05`. All three keep the temporal fingerprint component disabled and the soft-rejection warm-up at zero, so the comparison isolates current-round scoring, EMA memory, and innovation/hysteresis in sequence.
+
+`mise run run-sweep` expands `configs/smoke.toml` into the paired `3 × 3` matrix of malicious fractions (`0`, `0.2`, `0.4`) and data levels (IID, Dirichlet `alpha = 1.0`, Dirichlet `alpha = 0.3`). It writes materialized per-case inputs and fully resolved runs plus checkpointed `summary.json` and `summary.csv` files under a timestamped `.data/sweeps/p1-coverage-*` directory. Each completed or failed child with a reported run directory also retains its captured `stdout.log` and `stderr.log`; an existing sweep directory is never overwritten.

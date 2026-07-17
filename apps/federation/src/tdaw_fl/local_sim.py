@@ -42,7 +42,12 @@ from .model import (
     model_vector,
     train_local,
 )
-from .rust_backend import AggregationOutput, aggregate_baseline, aggregate_tdaw
+from .rust_backend import (
+    AggregationOutput,
+    aggregate_baseline,
+    aggregate_tdaw,
+    resolve_tdaw_config,
+)
 
 
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -115,22 +120,40 @@ def _baseline_decisions(
     return decisions
 
 
-def _detector_metrics_for_method(
-    method: str, decisions: list[dict[str, Any]], malicious_clients: set[str]
-) -> dict[str, Any]:
-    if method in {"coordinate_median", "trimmed_mean"}:
+def _tdaw_state_inputs(
+    variant: str,
+    previous_fingerprints: dict[str, dict[str, Any]],
+    histories: dict[str, dict[str, Any]],
+) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
+    if variant == "fingerprint_only":
+        return {}, {}
+    if variant == "temporal_ema":
+        return {}, histories
+    return previous_fingerprints, histories
+
+
+def _algorithm_timing_ms(method: str, timings: dict[str, Any]) -> dict[str, float]:
+    if method != "tdaw":
         return {
-            "available": False,
-            "reason": "aggregator_has_no_explicit_per_client_contribution_weights",
-            "tpr": None,
-            "fpr": None,
-            "precision": None,
-            "f1": None,
-            "malicious_weight_mass": None,
-            "accepted_count": float(len(decisions)),
-            "weight_entropy": None,
+            "python_array_conversion": float(timings["python_array_conversion_us"]) / 1000.0,
+            "baseline_aggregation": float(timings["aggregation_us"]) / 1000.0,
+            "baseline_total_wall": float(timings["total_wall_us"]) / 1000.0,
         }
-    return {"available": True, **decision_metrics(decisions, malicious_clients)}
+    return {
+        "python_array_conversion": float(timings["python_array_conversion_us"]) / 1000.0,
+        "python_input_json_serialization": float(timings["input_json_serialization_us"]) / 1000.0,
+        "python_output_json_deserialization": float(timings["output_json_deserialization_us"])
+        / 1000.0,
+        "bridge_call_wall": float(timings["bridge_call_us"]) / 1000.0,
+        "bridge_total_wall": float(timings["total_bridge_wall_us"]) / 1000.0,
+        "rust_input_copy": float(timings["input_copy_us"]) / 1000.0,
+        "rust_input_json_deserialization": float(timings["input_json_deserialization_us"]) / 1000.0,
+        "rust_fingerprinting": float(timings["fingerprint_us"]) / 1000.0,
+        "rust_scoring_weighting": float(timings["scoring_us"]) / 1000.0,
+        "rust_aggregation": float(timings["aggregation_us"]) / 1000.0,
+        "rust_output_array_conversion": float(timings["output_array_conversion_us"]) / 1000.0,
+        "rust_output_json_serialization": float(timings["output_json_serialization_us"]) / 1000.0,
+    }
 
 
 def _weighted_honest_mean(
@@ -158,6 +181,8 @@ def _round_summary(
     timing_ms: dict[str, float],
     oracle_distance: float | None,
     approximate_communication_bytes: int,
+    aggregation_variant: str | None,
+    aggregation_backend: str,
 ) -> dict[str, Any]:
     return {
         "round": round_number,
@@ -169,9 +194,22 @@ def _round_summary(
         "clipping_radius": diagnostics.get("clipping_radius"),
         "oracle_honest_mean_distance": oracle_distance,
         "approximate_communication_bytes": approximate_communication_bytes,
+        "aggregation_variant": aggregation_variant,
+        "aggregation_backend": aggregation_backend,
         "detector": detector,
         "timing_ms": timing_ms,
     }
+
+
+def _resolve_experiment_config(
+    config: ExperimentConfig,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    resolved = config.to_dict()
+    resolved_tdaw = dict(config.aggregation.tdaw)
+    if config.aggregation.method == "tdaw":
+        resolved_tdaw = resolve_tdaw_config(config.aggregation.tdaw)
+        cast(dict[str, Any], resolved["aggregation"])["tdaw"] = resolved_tdaw
+    return resolved, resolved_tdaw
 
 
 def _run_experiment(config: ExperimentConfig) -> Path:
@@ -189,8 +227,8 @@ def _run_experiment(config: ExperimentConfig) -> Path:
     summary_path = run_dir / "summary.json"
 
     try:
-        resolved_config = config.to_dict()
-        write_json(run_dir / "config.resolved.json", resolved_config)
+        resolved_config, resolved_tdaw = _resolve_experiment_config(config)
+        write_json(run_dir / "resolved-config.json", resolved_config)
         write_json(run_dir / "environment.json", environment_snapshot())
 
         data_started = time.perf_counter()
@@ -224,6 +262,9 @@ def _run_experiment(config: ExperimentConfig) -> Path:
                 "device": str(device),
                 "model": config.model.kind,
                 "model_parameter_count": parameter_count,
+                "aggregation_method": config.aggregation.method,
+                "aggregation_variant": config.aggregation.tdaw_variant,
+                "low_weight_threshold": config.aggregation.low_weight_threshold,
                 "malicious_client_ids": sorted(malicious_clients),
                 "partition_manifest_hash": bundle.manifest["manifest_sha256"],
                 "data_loading_ms": data_loading_ms,
@@ -257,20 +298,21 @@ def _run_experiment(config: ExperimentConfig) -> Path:
                 },
             )
 
-            validation_started = time.perf_counter()
             base_validation = None
+            server_validation_ms = 0.0
             if config.aggregation.server_validation:
+                validation_started = time.perf_counter()
                 base_validation = evaluate(
                     global_model,
                     bundle.validation,
                     device=device,
                     batch_size=config.training.batch_size,
                 )
-            server_validation_ms = (time.perf_counter() - validation_started) * 1000.0
+                server_validation_ms += (time.perf_counter() - validation_started) * 1000.0
 
             updates: list[np.ndarray] = []
             sample_counts: list[int] = []
-            local_train_ms = 0.0
+            model_training_ms = 0.0
             attack_ms = 0.0
             validation_loss_deltas: list[float | None] = []
             per_client_training: dict[str, dict[str, Any]] = {}
@@ -293,6 +335,7 @@ def _run_experiment(config: ExperimentConfig) -> Path:
                     )
 
                 local_seed = _derived_seed(config.run.seed, "local-train", round_number, client_id)
+                client_training_started = time.perf_counter()
                 honest_delta, train_metrics = train_local(
                     global_model,
                     training_dataset,
@@ -302,7 +345,8 @@ def _run_experiment(config: ExperimentConfig) -> Path:
                     learning_rate=config.training.learning_rate,
                     seed=local_seed,
                 )
-                local_train_ms += train_metrics.duration_ms
+                client_training_ms = (time.perf_counter() - client_training_started) * 1000.0
+                model_training_ms += client_training_ms
 
                 attack_started = time.perf_counter()
                 submitted_delta = honest_delta
@@ -315,6 +359,7 @@ def _run_experiment(config: ExperimentConfig) -> Path:
 
                 validation_delta = None
                 if base_validation is not None:
+                    candidate_validation_started = time.perf_counter()
                     candidate_validation = evaluate_vector(
                         global_model,
                         base_vector + submitted_delta,
@@ -322,7 +367,9 @@ def _run_experiment(config: ExperimentConfig) -> Path:
                         device=device,
                         batch_size=config.training.batch_size,
                     )
-                    server_validation_ms += candidate_validation.duration_ms
+                    server_validation_ms += (
+                        time.perf_counter() - candidate_validation_started
+                    ) * 1000.0
                     validation_delta = candidate_validation.loss - base_validation.loss
 
                 updates.append(np.ascontiguousarray(submitted_delta, dtype=np.float64))
@@ -332,6 +379,7 @@ def _run_experiment(config: ExperimentConfig) -> Path:
                     "local_loss": train_metrics.loss,
                     "examples_processed": train_metrics.examples,
                     "local_train_ms": train_metrics.duration_ms,
+                    "model_training_wall_ms": client_training_ms,
                     "submitted_update_l2_norm": float(np.linalg.norm(submitted_delta)),
                 }
 
@@ -339,28 +387,43 @@ def _run_experiment(config: ExperimentConfig) -> Path:
             aggregation_started = time.perf_counter()
             aggregation_output: AggregationOutput | None = None
             if config.aggregation.method == "tdaw":
+                aggregation_variant = config.aggregation.tdaw_variant
+                if aggregation_variant is None:
+                    raise RuntimeError("validated TDAW config is missing aggregation.tdaw_variant")
+                round_fingerprints, round_histories = _tdaw_state_inputs(
+                    aggregation_variant,
+                    previous_fingerprints,
+                    histories,
+                )
                 aggregation_output = aggregate_tdaw(
                     client_ids=selected_ids,
                     updates=update_matrix,
                     sample_counts=sample_counts,
                     reference=reference_update,
-                    previous_fingerprints=previous_fingerprints,
-                    histories=histories,
+                    previous_fingerprints=round_fingerprints,
+                    histories=round_histories,
                     validation_loss_deltas=validation_loss_deltas,
-                    config=config.aggregation.tdaw,
+                    config=resolved_tdaw,
                 )
                 aggregate_delta = aggregation_output.aggregate
                 decisions = aggregation_output.decisions
                 fingerprints = aggregation_output.fingerprints
-                histories = aggregation_output.next_histories
-                previous_fingerprints.update(fingerprints)
+                histories = (
+                    {}
+                    if aggregation_variant == "fingerprint_only"
+                    else aggregation_output.next_histories
+                )
+                if aggregation_variant == "full":
+                    previous_fingerprints.update(fingerprints)
                 diagnostics = aggregation_output.diagnostics
                 algorithm_timings = aggregation_output.timings
+                aggregation_backend = "rust_tdaw"
                 used_fallback = any(
                     "fallback_keep_best" in decision.get("reason_codes", [])
                     for decision in decisions
                 )
             else:
+                aggregation_variant = None
                 aggregate_delta, raw_decisions, baseline_timings = aggregate_baseline(
                     config.aggregation.method,
                     update_matrix,
@@ -383,16 +446,19 @@ def _run_experiment(config: ExperimentConfig) -> Path:
                     "explicit_client_weights": config.aggregation.method == "fedavg",
                 }
                 algorithm_timings = baseline_timings
+                aggregation_backend = str(baseline_timings["backend"])
                 used_fallback = False
             aggregation_wall_ms = (time.perf_counter() - aggregation_started) * 1000.0
 
             load_model_vector(global_model, base_vector + aggregate_delta, device)
+            test_evaluation_started = time.perf_counter()
             evaluation = evaluate(
                 global_model,
                 bundle.test,
                 device=device,
                 batch_size=config.training.batch_size,
             )
+            test_evaluation_ms = (time.perf_counter() - test_evaluation_started) * 1000.0
             best_accuracy = max(best_accuracy, evaluation.accuracy)
 
             for decision in decisions:
@@ -402,27 +468,29 @@ def _run_experiment(config: ExperimentConfig) -> Path:
                     round_number,
                     {
                         "client_id": client_id,
-                        "sample_count": int(decision.get("sample_count", 0)),
+                        "sample_count": int(decision["sample_count"]),
                         "is_malicious_ground_truth": client_id in active_malicious_clients,
                         "is_configured_malicious_client": client_id in malicious_clients,
                         "attack_type_ground_truth": (
                             config.attack.kind if client_id in active_malicious_clients else "none"
                         ),
-                        "accepted": bool(decision.get("accepted", True)),
-                        "reason_codes": list(decision.get("reason_codes", [])),
+                        "accepted": bool(decision["accepted"]),
+                        "reason_codes": list(decision["reason_codes"]),
                         "fingerprint": fingerprints.get(client_id),
-                        "component_scores": decision.get("component_scores", {}),
-                        "anomaly_score": float(decision.get("anomaly_score", 0.0)),
-                        "anomaly_innovation": float(decision.get("anomaly_innovation", 0.0)),
-                        "trust": float(decision.get("trust", 1.0)),
-                        "weight": float(decision.get("normalized_weight", 0.0)),
-                        "weight_is_defined": bool(decision.get("weight_is_defined", True)),
+                        "component_scores": decision["component_scores"],
+                        "anomaly_score": float(decision["anomaly_score"]),
+                        "anomaly_innovation": float(decision["anomaly_innovation"]),
+                        "trust": float(decision["trust"]),
+                        "weight": float(decision["normalized_weight"]),
+                        "weight_is_defined": bool(decision["weight_is_defined"]),
                         "training": per_client_training[client_id],
                     },
                 )
 
-            detector = _detector_metrics_for_method(
-                config.aggregation.method, decisions, active_malicious_clients
+            detector = decision_metrics(
+                decisions,
+                active_malicious_clients,
+                config.aggregation.low_weight_threshold,
             )
             oracle = _weighted_honest_mean(
                 selected_ids,
@@ -438,28 +506,24 @@ def _run_experiment(config: ExperimentConfig) -> Path:
                 2 * len(selected_ids) * parameter_count * np.dtype(np.float32).itemsize
             )
             timing_ms = {
-                "local_training_sum": local_train_ms,
+                "model_training": model_training_ms,
                 "attack_injection": attack_ms,
                 "server_validation": server_validation_ms,
                 "aggregation_wall": aggregation_wall_ms,
-                "test_evaluation": evaluation.duration_ms,
-                "round_wall": (time.perf_counter() - round_started) * 1000.0,
+                "test_evaluation": test_evaluation_ms,
+                **_algorithm_timing_ms(config.aggregation.method, algorithm_timings),
             }
-            for key, value in algorithm_timings.items():
-                numeric = float(value)
-                timing_ms[f"rust_{key.removesuffix('_us')}"] = (
-                    numeric / 1000.0 if key.endswith("_us") else numeric
-                )
+            timing_ms["round_wall"] = (time.perf_counter() - round_started) * 1000.0
 
             writer.emit(
                 "round_aggregated",
                 round_number,
                 {
                     "aggregation_method": config.aggregation.method,
-                    "accepted_count": sum(bool(item.get("accepted", True)) for item in decisions),
-                    "rejected_count": sum(
-                        not bool(item.get("accepted", True)) for item in decisions
-                    ),
+                    "aggregation_variant": aggregation_variant,
+                    "aggregation_backend": aggregation_backend,
+                    "accepted_count": sum(bool(item["accepted"]) for item in decisions),
+                    "rejected_count": sum(not bool(item["accepted"]) for item in decisions),
                     "used_fallback": used_fallback,
                     "detector": detector,
                     "diagnostics": diagnostics,
@@ -503,6 +567,8 @@ def _run_experiment(config: ExperimentConfig) -> Path:
                     timing_ms=timing_ms,
                     oracle_distance=oracle_distance,
                     approximate_communication_bytes=approximate_communication_bytes,
+                    aggregation_variant=aggregation_variant,
+                    aggregation_backend=aggregation_backend,
                 )
             )
             reference_update = np.ascontiguousarray(aggregate_delta, dtype=np.float64)
@@ -516,6 +582,8 @@ def _run_experiment(config: ExperimentConfig) -> Path:
             "name": config.run.name,
             "mode": config.execution.mode,
             "aggregation_method": config.aggregation.method,
+            "aggregation_variant": config.aggregation.tdaw_variant,
+            "low_weight_threshold": config.aggregation.low_weight_threshold,
             "attack": asdict(config.attack),
             "malicious_client_ids": sorted(malicious_clients),
             "final_accuracy": final_round["test_accuracy"],
@@ -561,6 +629,7 @@ def _run_experiment(config: ExperimentConfig) -> Path:
                 "summary_path": str(summary_path),
             },
         )
+        print(json.dumps({"status": "failed", "run_dir": str(run_dir)}, sort_keys=True))
         raise
     finally:
         writer.close()

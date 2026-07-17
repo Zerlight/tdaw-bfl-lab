@@ -63,6 +63,8 @@ For small smoke runs, choose client counts so `floor(num_clients × malicious_fr
 - temporal EMA weighting;
 - full temporal-difference weighting.
 
+These three TDAW conditions use `aggregation.method = "tdaw"` with `aggregation.tdaw_variant` set to `fingerprint_only`, `temporal_ema`, or `full`. Baseline methods omit the variant or resolve it to `null`.
+
 Run a staged matrix rather than the full Cartesian product immediately. First establish one clear attack/heterogeneity setting, then broaden only after metrics and seeds are correct.
 
 ## 4. Metrics
@@ -77,28 +79,31 @@ Run a staged matrix rather than the full Cartesian product immediately. First es
 
 ### Robustness/detection
 
-Using simulator ground truth only for evaluation:
+Using simulator ground truth only for evaluation, a client is malicious in a round only when its configured attack is active in that round. `is_configured_malicious_client` records persistent assignment separately, so an inactive on-off attacker is evaluated as currently honest.
 
-- true positive rate: malicious clients rejected or below a declared low-weight threshold;
-- false positive rate: honest clients rejected or below the same threshold;
+A detector-positive decision means `accepted = false` or, when a meaningful contribution weight exists, `weight <= aggregation.low_weight_threshold`. The default threshold is `0.01` and the resolved configuration records the exact value. Report:
+
+- true positive rate over currently active malicious clients;
+- false positive rate over currently honest clients;
 - malicious normalized weight mass per round;
-- honest rejection rate;
+- honest rejection rate, defined strictly as the fraction of currently honest clients with `accepted = false` and therefore not including accepted low-weight clients;
 - precision/F1, with class imbalance noted;
 - distance between aggregate and oracle honest-only mean;
 - attack success rate for any targeted/backdoor experiment.
 
+Support counts accompany every detector result. TPR is `null` when malicious support is zero; FPR and honest rejection rate are `null` when honest support is zero; precision is `null` when there are no detector-positive clients; F1 is `null` when its required rates are unavailable. Malicious weight mass remains the defined sum `0` when there are no active malicious clients. If any client contribution weight is undefined, as for coordinate median and trimmed mean, weight-dependent TPR/FPR, precision/F1, malicious weight mass, and weight entropy are `null`; strict honest rejection remains available when honest support exists.
+
+The oracle update is the sample-count-weighted mean of the submitted model deltas from selected clients that are currently honest in that round. It uses the same pre-aggregation submissions as the evaluated method and is `null` when no currently honest client was selected. `oracle_honest_mean_distance` is the L2 distance from the actual aggregate to this oracle.
+
 ### Cost
 
-- client training time;
-- calibration validation time;
-- Python-to-Rust conversion time;
-- Rust fingerprint time;
-- Rust score/weight time;
-- Rust aggregation time;
-- total server time;
-- total round wall time;
-- estimated bytes sent/received based on tensor size and protocol metadata;
-- SecAgg+ overhead in the separate strict comparison.
+Every `timing_ms` object reports milliseconds. Common keys are `model_training`, `attack_injection`, `server_validation`, `aggregation_wall`, `test_evaluation`, and `round_wall`. `model_training` is the sum of complete per-client `train_local` call walls, and `server_validation` is the sum of complete base/candidate evaluation call walls.
+
+TDAW additionally reports `python_array_conversion`, `python_input_json_serialization`, `python_output_json_deserialization`, `bridge_call_wall`, `bridge_total_wall`, `rust_input_copy`, `rust_input_json_deserialization`, `rust_fingerprinting`, `rust_scoring_weighting`, `rust_aggregation`, `rust_output_array_conversion`, and `rust_output_json_serialization`. Its aggregation backend is `rust_tdaw`.
+
+Baselines additionally report `python_array_conversion`, `baseline_aggregation`, and `baseline_total_wall`. `aggregation_backend` is `numpy` for FedAvg, `rust_bridge` for a Rust coordinate-median/trimmed-mean call, or `numpy_fallback` when the explicitly enabled fallback runs.
+
+Wall totals overlap their leaf phases: for example, `bridge_call_wall` contains the Rust phases, `bridge_total_wall` contains bridge conversion/serialization/call/deserialization work, and `aggregation_wall` contains the selected aggregation path. `round_wall` runs from client selection through diagnostics and client-decision emission; final aggregate/evaluation event writes occur afterward. Do not sum or stack a wall total together with phases it already contains. Also report estimated bytes sent/received and SecAgg+ overhead in the separate strict comparison.
 
 ### Stability/fairness diagnostics
 
@@ -134,6 +139,18 @@ All final results must state:
 9. Compare local and Flower-visible modes.
 10. Compare Flower-visible and SecAgg+ overhead with TDAW disabled in SecAgg+.
 
+The first three TDAW stages have a committed matched trio:
+
+| Config | Variant | Temporal fingerprint weight | `rho` | Worsening penalty | Recovery bonus | Soft-reject warm-up |
+|---|---|---:|---:|---:|---:|---:|
+| `configs/tdaw-fingerprint-only-signflip.toml` | `fingerprint_only` | 0 | 0 | 0 | 0 | 0 |
+| `configs/tdaw-ema-signflip.toml` | `temporal_ema` | 0 | 0.8 | 0 | 0 | 0 |
+| `configs/tdaw-full-signflip.toml` | `full` | 0 | 0.8 | 0.25 | 0.05 | 0 |
+
+All other workload, attack, validation, scoring, weighting, and clipping fields match. Keeping the temporal fingerprint component disabled in all three makes fingerprint-only → EMA isolate trust memory and EMA → full isolate innovation/hysteresis.
+
+Run `mise run run-sweep` after the smoke path passes. It crosses malicious fractions `0`, `0.2`, and `0.4` with IID, Dirichlet `alpha = 1.0`, and Dirichlet `alpha = 0.3`, producing nine paired cases. Each timestamped `.data/sweeps/p1-coverage-*` directory contains materialized per-case inputs, fully resolved run artifacts, and consolidated `summary.json` plus `summary.csv`. The consolidated files are checkpointed after every case, failed cases remain present rather than being silently dropped, captured child output is retained beside each reported run, and an existing sweep directory is never overwritten.
+
 ## 7. Expected plots
 
 - accuracy vs round by aggregator;
@@ -157,8 +174,8 @@ partition-manifest.json
 malicious-clients.json
 events.jsonl
 summary.json
-stdout.log
-stderr.log
 ```
 
-The resolved configuration—not the original partial TOML—is the source of truth for analysis.
+The resolved configuration—not the original partial TOML—is the source of truth for analysis. Before round 1, the runner expands a partial `aggregation.tdaw` object through the authoritative Rust defaults and persists that complete object in `resolved-config.json`.
+
+When a run is supervised by the paired sweep (or later by the control API), the supervisor also captures `stdout.log` and `stderr.log` beside these artifacts. The sweep checkpoints its consolidated tables after each finished case; interruption preserves every prior checkpoint, while output from the currently active child is captured only after that child exits.

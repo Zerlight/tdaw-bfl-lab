@@ -14,9 +14,11 @@ use tdaw_core::{
 #[derive(Serialize)]
 struct BridgeTimings {
     input_copy_us: u128,
+    input_json_deserialization_us: u128,
     fingerprint_us: u128,
     scoring_us: u128,
     aggregation_us: u128,
+    output_array_conversion_us: u128,
 }
 
 #[derive(Serialize)]
@@ -39,6 +41,16 @@ struct BridgePayload {
 #[pyfunction]
 fn core_version() -> &'static str {
     env!("CARGO_PKG_VERSION")
+}
+
+/// Resolve a partial TDAW JSON configuration through the authoritative Rust defaults.
+#[pyfunction]
+#[pyo3(signature = (config_json=None))]
+fn resolve_tdaw_config(config_json: Option<String>) -> PyResult<String> {
+    let config: TdawConfig = parse_json_or_default(config_json.as_deref(), "config_json")?;
+    serde_json::to_string(&config).map_err(|error| {
+        PyValueError::new_err(format!("failed to serialize resolved TDAW config: {error}"))
+    })
 }
 
 /// Compute fingerprints, temporal decisions, clipping, and a weighted aggregate.
@@ -64,7 +76,7 @@ fn decide_and_aggregate<'py>(
     histories_json: Option<String>,
     validation_loss_deltas: Option<Vec<Option<f64>>>,
     config_json: Option<String>,
-) -> PyResult<(String, Bound<'py, PyArray1<f64>>)> {
+) -> PyResult<(String, Bound<'py, PyArray1<f64>>, u128)> {
     let copy_started = Instant::now();
     let update_view = updates.as_array();
     let client_count = update_view.nrows();
@@ -97,6 +109,7 @@ fn decide_and_aggregate<'py>(
     }
     let input_copy_us = copy_started.elapsed().as_micros();
 
+    let input_json_started = Instant::now();
     let previous_fingerprints: BTreeMap<String, Fingerprint> = parse_json_or_default(
         previous_fingerprints_json.as_deref(),
         "previous_fingerprints_json",
@@ -104,6 +117,7 @@ fn decide_and_aggregate<'py>(
     let histories: BTreeMap<String, ClientHistory> =
         parse_json_or_default(histories_json.as_deref(), "histories_json")?;
     let config: TdawConfig = parse_json_or_default(config_json.as_deref(), "config_json")?;
+    let input_json_deserialization_us = input_json_started.elapsed().as_micros();
 
     let fingerprint_started = Instant::now();
     let mut fingerprints = BTreeMap::new();
@@ -145,22 +159,28 @@ fn decide_and_aggregate<'py>(
     let aggregation_us = aggregation_started.elapsed().as_micros();
 
     let aggregate_l2_norm = l2_norm(&aggregation.aggregate);
+    let output_array_started = Instant::now();
     let aggregate_array = aggregation.aggregate.clone().into_pyarray(py);
+    let output_array_conversion_us = output_array_started.elapsed().as_micros();
     let payload = BridgePayload {
         fingerprints,
         outcome,
         aggregation: aggregation_diagnostics(aggregation, aggregate_l2_norm),
         timings: BridgeTimings {
             input_copy_us,
+            input_json_deserialization_us,
             fingerprint_us,
             scoring_us,
             aggregation_us,
+            output_array_conversion_us,
         },
     };
+    let output_json_started = Instant::now();
     let payload_json = serde_json::to_string(&payload).map_err(|error| {
         PyValueError::new_err(format!("failed to serialize bridge payload: {error}"))
     })?;
-    Ok((payload_json, aggregate_array))
+    let output_json_serialization_us = output_json_started.elapsed().as_micros();
+    Ok((payload_json, aggregate_array, output_json_serialization_us))
 }
 
 /// Coordinate-wise median baseline.
@@ -190,6 +210,7 @@ fn trimmed_mean<'py>(
 #[pymodule]
 fn tdaw_py(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(core_version, module)?)?;
+    module.add_function(wrap_pyfunction!(resolve_tdaw_config, module)?)?;
     module.add_function(wrap_pyfunction!(decide_and_aggregate, module)?)?;
     module.add_function(wrap_pyfunction!(coordinate_median, module)?)?;
     module.add_function(wrap_pyfunction!(trimmed_mean, module)?)?;

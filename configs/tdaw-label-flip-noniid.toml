@@ -26,6 +26,7 @@ learning_rate = 0.05
 
 [aggregation]
 method = "tdaw"
+tdaw_variant = "full"
 trim_fraction = 0.2
 server_validation = true
 

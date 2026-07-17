@@ -5,7 +5,7 @@ A deliberately thin PyO3 adapter. Algorithm policy belongs in `tdaw-core`.
 Primary call:
 
 ```python
-payload_json, aggregate = tdaw_py.decide_and_aggregate(
+payload_json, aggregate, output_json_serialization_us = tdaw_py.decide_and_aggregate(
     client_ids,
     updates_2d_float64,
     sample_counts,
@@ -17,4 +17,6 @@ payload_json, aggregate = tdaw_py.decide_and_aggregate(
 )
 ```
 
-The JSON payload contains fingerprints, decisions, next histories, clipping diagnostics, and timings. It never contains complete update vectors. The aggregate is returned as a NumPy array.
+The JSON payload contains fingerprints, decisions, next histories, clipping diagnostics, and timings. It never contains complete update vectors. The aggregate is returned as a NumPy array; the third return value isolates serialization of the Rust payload.
+
+Use `tdaw_py.resolve_tdaw_config(config_json_or_none)` to expand a partial configuration through the versioned Rust defaults before persisting or executing it.

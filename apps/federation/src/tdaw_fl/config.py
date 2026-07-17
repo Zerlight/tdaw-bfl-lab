@@ -49,6 +49,8 @@ class AggregationConfig:
     method: str = "tdaw"
     trim_fraction: float = 0.2
     server_validation: bool = True
+    tdaw_variant: str | None = None
+    low_weight_threshold: float = 0.01
     tdaw: dict[str, Any] = field(default_factory=dict)
 
 
@@ -98,12 +100,19 @@ class ExperimentConfig:
 
     @classmethod
     def from_mapping(cls, raw: dict[str, Any]) -> Self:
+        aggregation_raw = dict(raw.get("aggregation", {}))
+        if (
+            aggregation_raw.get("method", "tdaw") == "tdaw"
+            and aggregation_raw.get("tdaw_variant") is None
+        ):
+            aggregation_raw["tdaw_variant"] = "full"
+
         config = cls(
             run=RunConfig(**raw.get("run", {})),
             model=ModelConfig(**raw.get("model", {})),
             data=DataConfig(**raw.get("data", {})),
             training=TrainingConfig(**raw.get("training", {})),
-            aggregation=AggregationConfig(**raw.get("aggregation", {})),
+            aggregation=AggregationConfig(**aggregation_raw),
             attack=AttackConfig(**raw.get("attack", {})),
             execution=ExecutionConfig(**raw.get("execution", {})),
         )
@@ -142,6 +151,21 @@ class ExperimentConfig:
             raise ValueError("unsupported aggregation.method")
         if not 0 <= self.aggregation.trim_fraction < 0.5:
             raise ValueError("aggregation.trim_fraction must be in [0, 0.5)")
+        if not 0 <= self.aggregation.low_weight_threshold <= 1:
+            raise ValueError("aggregation.low_weight_threshold must be in [0, 1]")
+        variant = self.aggregation.tdaw_variant
+        if self.aggregation.method == "tdaw":
+            if variant not in {"full", "fingerprint_only", "temporal_ema"}:
+                raise ValueError(
+                    "aggregation.tdaw_variant must be 'full', 'fingerprint_only', or "
+                    "'temporal_ema' when aggregation.method='tdaw'"
+                )
+            if variant == "fingerprint_only":
+                self._validate_history_ablation(variant, expected_rho=0.0)
+            elif variant == "temporal_ema":
+                self._validate_history_ablation(variant, expected_rho=None)
+        elif variant is not None:
+            raise ValueError("aggregation.tdaw_variant is only valid for aggregation.method='tdaw'")
         if self.attack.kind not in {
             "none",
             "sign_flip",
@@ -163,6 +187,46 @@ class ExperimentConfig:
         }:
             raise ValueError("unsupported execution.mode")
 
+    def _validate_history_ablation(self, variant: str, *, expected_rho: float | None) -> None:
+        tdaw = self.aggregation.tdaw
+        zero_fields = (
+            ("scoring", "temporal_weight"),
+            ("temporal", "worsening_penalty"),
+            ("temporal", "recovery_bonus"),
+        )
+        for section, key in zero_fields:
+            value = _required_tdaw_number(tdaw, section, key, variant)
+            if value != 0.0:
+                raise ValueError(
+                    f"aggregation.tdaw.{section}.{key} must be 0 for "
+                    f"aggregation.tdaw_variant='{variant}'"
+                )
+
+        min_rounds = _required_tdaw_integer(
+            tdaw,
+            "scoring",
+            "min_rounds_before_soft_reject",
+            variant,
+        )
+        if min_rounds != 0:
+            raise ValueError(
+                "aggregation.tdaw.scoring.min_rounds_before_soft_reject must be 0 for "
+                f"aggregation.tdaw_variant='{variant}'"
+            )
+
+        rho = _required_tdaw_number(tdaw, "temporal", "rho", variant)
+        if expected_rho is not None:
+            if rho != expected_rho:
+                raise ValueError(
+                    "aggregation.tdaw.temporal.rho must be 0 for "
+                    "aggregation.tdaw_variant='fingerprint_only'"
+                )
+        elif not 0 < rho <= 1:
+            raise ValueError(
+                "aggregation.tdaw.temporal.rho must be in (0, 1] for "
+                "aggregation.tdaw_variant='temporal_ema'"
+            )
+
     @property
     def clients_per_round(self) -> int:
         requested = math.ceil(self.training.client_fraction * self.data.num_clients)
@@ -170,3 +234,25 @@ class ExperimentConfig:
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+
+def _required_tdaw_number(tdaw: dict[str, Any], section: str, key: str, variant: str) -> float:
+    path = f"aggregation.tdaw.{section}.{key}"
+    section_value = tdaw.get(section)
+    if not isinstance(section_value, dict) or key not in section_value:
+        raise ValueError(f"{path} is required for aggregation.tdaw_variant='{variant}'")
+    value = section_value[key]
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise ValueError(f"{path} must be a finite number")
+    return float(value)
+
+
+def _required_tdaw_integer(tdaw: dict[str, Any], section: str, key: str, variant: str) -> int:
+    path = f"aggregation.tdaw.{section}.{key}"
+    section_value = tdaw.get(section)
+    if not isinstance(section_value, dict) or key not in section_value:
+        raise ValueError(f"{path} is required for aggregation.tdaw_variant='{variant}'")
+    value = section_value[key]
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"{path} must be an integer")
+    return int(value)

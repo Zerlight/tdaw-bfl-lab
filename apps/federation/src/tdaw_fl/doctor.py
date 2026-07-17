@@ -30,7 +30,7 @@ def _bridge_check() -> dict[str, Any]:
             ],
             dtype=np.float64,
         )
-        payload_json, aggregate = tdaw_py.decide_and_aggregate(
+        payload_json, aggregate, _output_json_serialization_us = tdaw_py.decide_and_aggregate(
             ["honest-a", "honest-b", "attacker"],
             updates,
             [100, 100, 100],

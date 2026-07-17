@@ -3,12 +3,18 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import numpy as np
 import torch
 from torch.utils.data import TensorDataset
 
 from tdaw_fl.config import ExperimentConfig
 from tdaw_fl.data import DatasetBundle
-from tdaw_fl.local_sim import _run_experiment
+from tdaw_fl.local_sim import (
+    _resolve_experiment_config,
+    _run_experiment,
+    _tdaw_state_inputs,
+    _weighted_honest_mean,
+)
 
 
 def test_local_fedavg_run_writes_events_and_summary(tmp_path: Path, monkeypatch) -> None:
@@ -59,11 +65,80 @@ def test_local_fedavg_run_writes_events_and_summary(tmp_path: Path, monkeypatch)
 
     assert summary["status"] == "completed"
     assert len(summary["rounds"]) == 2
+    assert (run_dir / "resolved-config.json").is_file()
+    assert summary["aggregation_variant"] is None
+    assert summary["rounds"][0]["aggregation_backend"] == "numpy"
+    assert summary["rounds"][0]["detector"]["tpr"] is None
+    assert summary["rounds"][0]["detector"]["honest_rejection_rate"] == 0.0
+    assert summary["rounds"][0]["detector"]["low_weight_threshold"] == 0.01
+    assert np.isclose(summary["rounds"][0]["oracle_honest_mean_distance"], 0.0)
+    assert {
+        "model_training",
+        "server_validation",
+        "python_array_conversion",
+        "baseline_aggregation",
+        "baseline_total_wall",
+        "aggregation_wall",
+        "round_wall",
+    } <= summary["rounds"][0]["timing_ms"].keys()
     assert events[0]["event_type"] == "run_started"
     assert events[-1]["event_type"] == "run_completed"
+    assert {event["schema_version"] for event in events} == {"2.0.0"}
     assert sum(event["event_type"] == "client_decision" for event in events) == 4
     assert not any(
         "aggregate" in event["payload"]
         for event in events
         if event["event_type"] == "client_decision"
+    )
+
+
+def test_tdaw_variants_receive_only_their_required_client_state() -> None:
+    fingerprints = {"client-00": {"log_l2_norm": 1.0}}
+    histories = {"client-00": {"trust": 0.5}}
+
+    assert _tdaw_state_inputs("fingerprint_only", fingerprints, histories) == ({}, {})
+    assert _tdaw_state_inputs("temporal_ema", fingerprints, histories) == ({}, histories)
+    assert _tdaw_state_inputs("full", fingerprints, histories) == (fingerprints, histories)
+
+
+def test_resolved_experiment_config_expands_authoritative_rust_defaults() -> None:
+    config = ExperimentConfig.from_mapping(
+        {
+            "aggregation": {
+                "method": "tdaw",
+                "tdaw_variant": "full",
+                "tdaw": {"temporal": {"rho": 0.6}},
+            }
+        }
+    )
+
+    resolved, resolved_tdaw = _resolve_experiment_config(config)
+
+    assert config.aggregation.tdaw == {"temporal": {"rho": 0.6}}
+    assert resolved_tdaw["temporal"]["rho"] == 0.6
+    assert resolved_tdaw["scoring"]["temporal_weight"] == 0.75
+    assert resolved_tdaw["weighting"]["fallback_keep_best"] is True
+    assert resolved["aggregation"]["tdaw"] == resolved_tdaw
+
+
+def test_oracle_is_sample_weighted_over_currently_honest_submissions() -> None:
+    updates = np.asarray([[1.0, 0.0], [3.0, 4.0], [100.0, 100.0]], dtype=np.float64)
+
+    oracle = _weighted_honest_mean(
+        ["honest-a", "honest-b", "attacker"],
+        updates,
+        [1, 3, 20],
+        {"attacker"},
+    )
+
+    assert oracle is not None
+    np.testing.assert_allclose(oracle, np.asarray([2.5, 3.0]))
+    assert (
+        _weighted_honest_mean(
+            ["attacker"],
+            updates[2:],
+            [20],
+            {"attacker"},
+        )
+        is None
     )

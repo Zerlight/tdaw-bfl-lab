@@ -82,6 +82,10 @@ run = [
 description = "Run a short local MNIST experiment in research-visible mode"
 run = "uv run --project apps/federation --locked tdaw-local --config configs/smoke.toml"
 
+[tasks.run-sweep]
+description = "Run the paired P1 malicious-fraction and data-heterogeneity sweep"
+run = "uv run --project apps/federation --locked python scripts/run_configs.py configs/smoke.toml"
+
 [tasks.api]
 description = "Start the Rust experiment control API"
 run = "cargo run --locked -p control-api"
