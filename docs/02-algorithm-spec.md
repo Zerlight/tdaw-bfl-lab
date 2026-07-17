@@ -54,7 +54,7 @@ Hard-gated updates are excluded from round statistics and soft scoring, cannot b
 
 ### Optional layerwise extension
 
-For the MLP, record norm ratios per parameter tensor or layer. Do not use a full per-coordinate fingerprint. A layerwise extension is useful as a LEGATO-inspired ablation, but it is not P0.
+For the MLP, record norm ratios per parameter tensor or layer. Do not use a full per-coordinate fingerprint. A layerwise extension is useful as a LEGATO-inspired ablation, but it is not priority P0.
 
 ## 3. Robust round normalization
 
@@ -130,7 +130,7 @@ where:
 
 New clients begin at `initial_trust` in `[0, 1]`, not perfect trust. A minimum number of observations can be required before hard rejection based only on history.
 
-In the MVP, a client's history advances only when that client participates. Thus `d_i^t` means the change since its **last observed update**, not necessarily the immediately preceding global round. Time-gap decay or staleness correction is a useful ablation but is not part of P0.
+In the MVP, a client's history advances only when that client participates. Thus `d_i^t` means the change since its **last observed update**, not necessarily the immediately preceding global round. Time-gap decay or staleness correction is a useful ablation but is not part of priority P0.
 
 ## 6. Weight logits and rejection
 

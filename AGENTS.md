@@ -85,10 +85,10 @@ mise run run-smoke
 Run targeted commands while iterating:
 
 ```bash
-cargo test -p tdaw-core
-uv run --project apps/federation pytest
-pnpm --dir apps/web lint
-pnpm --dir apps/web typecheck
+mise run test-core
+mise run test-python
+mise run web-lint
+mise run web-typecheck
 ```
 
 ## Dependency policy

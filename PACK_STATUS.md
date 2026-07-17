@@ -42,19 +42,19 @@ On macOS arm64 under the pinned mise toolchain:
 - the paired nine-case malicious-fraction/non-IID sweep completes with nested attacker sets, matching partition-manifest hashes across each data level, checkpointed JSON/CSV summaries, and captured child logs;
 - 564 fresh version `2.0.0` events from the matched ablations and sweep validate against `schemas/event.schema.json`, while historical version `1.0.0` events remain accepted.
 
-The target-machine setup baseline and P1 experiment-coverage slice are verified. Remaining Flower, control API, dashboard, and SecAgg+ work stays tracked in `TASKS.md`.
+The target-machine setup baseline and priority P1 experiment-coverage slice are verified. Remaining Flower, control API, dashboard, and SecAgg+ work stays tracked in `TASKS.md`.
 
 ## First Codex objective
 
-Run Phase 0 from `docs/07-codex-execution-plan.md`, fix build/setup defects only, generate lockfiles, and make the following pass on the target machine:
+Complete Phase 0 from `docs/07-codex-execution-plan.md` by fixing build/setup defects only and generating the lockfiles. Then run the existing local vertical-slice readiness checks on the target machine:
 
 ```bash
 mise run bootstrap
 mise run doctor
-cargo test -p tdaw-core
+mise run test-core
 mise run run-smoke
-pnpm --dir apps/web lint
-pnpm --dir apps/web typecheck
+mise run web-lint
+mise run web-typecheck
 ```
 
 Record any necessary version deviation in `DECISIONS.md` before changing pinned toolchain or package versions.

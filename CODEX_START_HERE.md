@@ -43,7 +43,7 @@ mise trust
 mise install
 mise run bootstrap
 mise run doctor
-cargo test -p tdaw-core
+mise run test-core
 mise run run-smoke
 ```
 

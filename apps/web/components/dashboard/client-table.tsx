@@ -56,6 +56,7 @@ export function ClientTable({ clients }: { clients: ClientDecision[] }) {
   const [sorting, setSorting] = useState<SortingState>([
     { id: "anomaly", desc: true },
   ]);
+  // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Table exposes unstable callbacks by design, and the table instance stays inside this component.
   const table = useReactTable({
     data: clients,
     columns,

@@ -1,4 +1,4 @@
-# P1 experiment-coverage result
+# Priority P1 experiment-coverage result
 
 Status: **passed on macOS arm64 under the pinned mise toolchain** on 2026-07-17.
 

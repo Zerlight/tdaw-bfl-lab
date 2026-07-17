@@ -17,7 +17,7 @@ Acceptance:
 
 - all pinned tools resolve;
 - `tdaw_py` imports in the federation virtual environment;
-- `python scripts/validate_pack.py` passes;
+- `mise run validate-pack` passes;
 - lockfiles are committed.
 
 Suggested Codex prompt:
@@ -44,7 +44,7 @@ Acceptance:
 - deterministic unit tests cover honest, sign-flip, non-finite, mismatch, fallback, deterioration, and recovery;
 - no unchecked indexing or silent dimension truncation;
 - every public type/function has rustdoc;
-- `cargo test -p tdaw-core` and `cargo clippy -p tdaw-core --all-targets -- -D warnings` pass.
+- `mise run test-core` and `mise run lint-core` pass.
 
 Suggested Codex prompt:
 
@@ -96,7 +96,7 @@ Acceptance:
 
 Suggested Codex prompt:
 
-> Add the P1 baselines, attacks, ablations, and detector metrics from docs/04-experiment-plan.md. Preserve paired experimental conditions by deriving all randomness from named deterministic seed streams. Add tests proving ground-truth labels are used only for evaluation metrics.
+> Add the priority P1 baselines, attacks, ablations, and detector metrics from docs/04-experiment-plan.md. Preserve paired experimental conditions by deriving all randomness from named deterministic seed streams. Add tests proving ground-truth labels are used only for evaluation metrics.
 
 ## Phase 4 — Flower visible-update adapter
 

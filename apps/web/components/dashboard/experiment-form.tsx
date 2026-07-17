@@ -1,7 +1,7 @@
 "use client";
 
 import { Play, Save } from "lucide-react";
-import { useForm, type UseFormRegister } from "react-hook-form";
+import { useForm, useWatch, type UseFormRegister } from "react-hook-form";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -31,10 +31,10 @@ export function ExperimentForm({
   const {
     register,
     handleSubmit,
-    watch,
+    control,
     formState: { errors },
   } = useForm<ExperimentFormValues>({ defaultValues: defaults });
-  const partition = watch("partition");
+  const partition = useWatch({ control, name: "partition" });
 
   return (
     <Card>
@@ -43,7 +43,8 @@ export function ExperimentForm({
           <div>
             <h2 className="card-title">Experiment configuration</h2>
             <div className="muted">
-              Create a reproducible config; API process execution is P1.
+              Create a reproducible config; API process execution is backlog
+              priority P1.
             </div>
           </div>
           <Save size={18} aria-hidden="true" />

@@ -19,7 +19,7 @@ The container must bind only to loopback, use a named volume, declare a readines
 
 ## Consequences
 
-- The control API gains durable, queryable metadata once the P1 persistence task is implemented.
+- The control API gains durable, queryable metadata once the priority P1 persistence task is implemented.
 - Local API development and database-backed tests require Docker Compose or OrbStack.
 - PostgreSQL is the only planned persistence service; another database or queue requires a separate demonstrated need.
 - Development credentials are local-only and cannot be reused for shared or production deployments.

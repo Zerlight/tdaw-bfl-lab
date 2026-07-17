@@ -1,18 +1,18 @@
 # Implementation backlog
 
-Status markers: `[ ]` not started, `[-]` in progress, `[x]` complete.
+Status markers: `[ ]` not started, `[-]` in progress, `[x]` complete. `P0`, `P1`, and `P2` are backlog priorities; execution phases are defined only in `docs/07-codex-execution-plan.md`.
 
-## P0 — establish the scientific vertical slice
+## Priority P0 — establish the scientific vertical slice
 
 - [x] Run `mise run bootstrap` on the target development machine and commit generated lockfiles (`uv.lock`, `pnpm-lock.yaml`, `Cargo.lock`).
-- [x] Run and fix `cargo test -p tdaw-core`; add missing deterministic edge-case tests.
+- [x] Run and fix `mise run test-core`; add missing deterministic edge-case tests.
 - [x] Verify and fix the implemented local MNIST simulator in `apps/federation/src/tdaw_fl/local_sim.py` under the pinned toolchain.
 - [x] Make the PyO3 bridge the default path for `aggregation.method = "tdaw"`; fail clearly if it is unavailable.
 - [x] Event and summary emission are implemented; validate produced events during the first smoke run.
 - [x] Implement FedAvg, coordinate median, and trimmed mean baselines against the same update batch.
 - [x] Verify a five-round sign-flip smoke experiment and capture expected qualitative behavior in `docs/results/smoke.md`.
 
-## P1 — complete experiment coverage
+## Priority P1 — complete experiment coverage
 
 - [x] Add Gaussian/random-update and label-flip attacks.
 - [x] Add deterministic IID and Dirichlet partition manifests.
@@ -21,7 +21,7 @@ Status markers: `[ ]` not started, `[-]` in progress, `[x]` complete.
 - [x] Separate model training, server validation, fingerprinting, weighting, aggregation, serialization, and bridge timings.
 - [x] Add experiment sweep scripts for malicious fractions and non-IID levels.
 
-## P1 — Flower visible-update mode
+## Priority P1 — Flower visible-update mode
 
 - [ ] Generate a fresh official Flower PyTorch quickstart in a temporary directory and port its current `ClientApp`/`ServerApp` conventions into `apps/federation/src/tdaw_fl/flower/`.
 - [ ] Keep local training and attack functions shared with the local simulator.
@@ -33,7 +33,7 @@ Status markers: `[ ]` not started, `[-]` in progress, `[x]` complete.
 - [ ] Give PostgreSQL credentials only to the Rust control API; give the local runner/ServerApp only its unique artifact path and keep both away from training-node containers.
 - [ ] Document platform constraints, especially Ray/WSL considerations.
 
-## P1 — control API and dashboard
+## Priority P1 — control API and dashboard
 
 - [ ] Replace the control API in-memory store with PostgreSQL/SQLx migrations and a Docker Compose service compatible with OrbStack.
 - [ ] Persist experiment configs, lifecycle, event file path, summary, and process exit status.
@@ -45,14 +45,14 @@ Status markers: `[ ]` not started, `[-]` in progress, `[x]` complete.
 - [ ] Implement experiment form, status cards, accuracy/loss charts, timing charts, digit samples, and TanStack client table.
 - [ ] Add a two-run comparison screen.
 
-## P2 — strict/privacy comparison
+## Priority P2 — strict/privacy comparison
 
 - [ ] Add a Flower SecAgg+ profile using the official workflow/mod example.
 - [ ] Disable server-side per-client fingerprinting in SecAgg+ mode and label resulting metrics accordingly.
 - [ ] Compare runtime and communication overhead against visible-update Flower mode.
 - [ ] Document, rather than solve, the cryptographic gap between secure aggregation and per-client Byzantine filtering.
 
-## P2 — workshop deliverables
+## Priority P2 — workshop deliverables
 
 - [ ] Freeze a small experiment matrix and run at least three seeds per condition.
 - [ ] Produce plots with confidence intervals or clearly stated spread statistics.

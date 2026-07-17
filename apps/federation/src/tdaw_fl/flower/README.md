@@ -1,6 +1,6 @@
 # Flower adapter staging area
 
-The local simulator is the P0 reference implementation. Port it to Flower only after the same deterministic synthetic round can be shown to produce an equivalent aggregate.
+The local simulator is the priority P0 reference implementation. Port it to Flower only after the same deterministic synthetic round can be shown to produce an equivalent aggregate.
 
 Planned files:
 

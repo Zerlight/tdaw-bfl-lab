@@ -14,6 +14,6 @@ This crate is the authoritative algorithm implementation.
 Required command:
 
 ```bash
-cargo test -p tdaw-core
-cargo clippy -p tdaw-core --all-targets -- -D warnings
+mise run test-core
+mise run lint-core
 ```

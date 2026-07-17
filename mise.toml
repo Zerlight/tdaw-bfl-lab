@@ -12,19 +12,61 @@ TDAW_REPO_ROOT = "{{config_root}}"
 TDAW_DATA_DIR = "{{config_root}}/.data"
 TDAW_API_ADDR = "127.0.0.1:8787"
 
+[tasks.validate-pack]
+description = "Validate repository structure, contracts, and configuration files"
+run = "python scripts/validate_pack.py"
+
+[tasks.bridge-build]
+description = "Build and install the current Rust Python extension"
+run = "uv run --project apps/federation --locked maturin develop --locked --manifest-path crates/tdaw-py/Cargo.toml"
+
+[tasks.test-core]
+description = "Run the tdaw-core tests under the pinned Rust toolchain"
+run = "cargo test -p tdaw-core --locked"
+
+[tasks.test-python]
+description = "Run the federation Python tests with the current Rust extension"
+run = [
+  { task = "bridge-build" },
+  "uv run --project apps/federation --locked pytest -c apps/federation/pyproject.toml apps/federation/tests",
+]
+
+[tasks.lint-core]
+description = "Lint tdaw-core under the pinned Rust toolchain"
+run = "cargo clippy -p tdaw-core --all-targets --locked -- -D warnings"
+
+[tasks.lint-python]
+description = "Lint and type-check the federation Python source"
+run = [
+  "uv run --project apps/federation --locked ruff check .",
+  "uv run --project apps/federation --locked mypy --config-file apps/federation/pyproject.toml apps/federation/src",
+]
+
+[tasks.web-lint]
+description = "Lint the web application"
+run = "pnpm --dir apps/web lint"
+
+[tasks.web-typecheck]
+description = "Type-check the web application"
+run = "pnpm --dir apps/web typecheck"
+
+[tasks.web-build]
+description = "Build the production web application"
+run = "pnpm --dir apps/web build"
+
 [tasks.bootstrap]
 description = "Install Python and web dependencies, then build the Rust Python extension"
 run = [
   "mkdir -p .data/runs",
   "uv sync --project apps/federation --all-groups --locked",
-  "uv run --project apps/federation --locked maturin develop --locked --manifest-path crates/tdaw-py/Cargo.toml",
+  { task = "bridge-build" },
   "pnpm --dir apps/web install --frozen-lockfile",
 ]
 
 [tasks.doctor]
 description = "Check local tools, imports, repository contracts, and configuration files"
 run = [
-  "python scripts/validate_pack.py",
+  { task = "validate-pack" },
   "uv run --project apps/federation --locked tdaw-doctor",
 ]
 
@@ -48,24 +90,23 @@ run = [
 description = "Run static analysis"
 run = [
   "cargo clippy --workspace --all-targets --locked -- -D warnings",
-  "uv run --project apps/federation --locked ruff check .",
-  "uv run --project apps/federation --locked mypy --config-file apps/federation/pyproject.toml apps/federation/src",
-  "pnpm --dir apps/web lint",
-  "pnpm --dir apps/web typecheck",
+  { task = "lint-python" },
+  { task = "web-lint" },
+  { task = "web-typecheck" },
 ]
 
 [tasks.test]
 description = "Run Rust and Python tests"
 run = [
   "cargo test --workspace --locked",
-  "uv run --project apps/federation --locked pytest -c apps/federation/pyproject.toml apps/federation/tests",
+  { task = "test-python" },
 ]
 
 [tasks.build]
 description = "Build native Rust targets and production web application"
 run = [
   "cargo build -p tdaw-core -p control-api --locked",
-  "pnpm --dir apps/web build",
+  { task = "web-build" },
 ]
 
 [tasks.check]
@@ -80,11 +121,17 @@ run = [
 
 [tasks.run-smoke]
 description = "Run a short local MNIST experiment in research-visible mode"
-run = "uv run --project apps/federation --locked tdaw-local --config configs/smoke.toml"
+run = [
+  { task = "bridge-build" },
+  "uv run --project apps/federation --locked tdaw-local --config configs/smoke.toml",
+]
 
 [tasks.run-sweep]
-description = "Run the paired P1 malicious-fraction and data-heterogeneity sweep"
-run = "uv run --project apps/federation --locked python scripts/run_configs.py configs/smoke.toml"
+description = "Run the paired priority P1 malicious-fraction and data-heterogeneity sweep"
+run = [
+  { task = "bridge-build" },
+  "uv run --project apps/federation --locked python scripts/run_configs.py configs/smoke.toml",
+]
 
 [tasks.api]
 description = "Start the Rust experiment control API"

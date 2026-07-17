@@ -22,8 +22,7 @@ This package owns data, models, local training, attack injection, simulator orch
 Commands:
 
 ```bash
-uv run --project apps/federation pytest
-uv run --project apps/federation ruff check .
-uv run --project apps/federation mypy src
-uv run --project apps/federation tdaw-local --config configs/smoke.toml
+mise run test-python
+mise run lint-python
+mise run run-smoke
 ```

@@ -30,7 +30,7 @@ MNIST partitions
 
 ## Target execution topology
 
-Today, only the single-process `local-research` runner is implemented; the Flower deployment and control orchestration below remain staged P1 work.
+Today, only the single-process `local-research` runner is implemented; the Flower deployment and control orchestration below remain staged priority P1 work.
 
 `local-research` will remain the scientific reference: one Python process runs every logical client with deterministic selection, partitions, and seed streams. `flower-visible` will be the deployment comparison: a long-lived Docker Compose federation, compatible with OrbStack, contains one Flower SuperLink and one explicitly configured SuperNode per logical client. Under Flower's default `subprocess` isolation, the SuperLink and every SuperNode auto-start a SuperExec in the same container environment to manage run-scoped ServerApp/ClientApp processes. An optional full `process` profile will use one external server-side SuperExec plus one external client-side SuperExec per SuperNode when stronger runtime separation is being measured.
 
@@ -53,7 +53,7 @@ mise run api
 mise run web
 ```
 
-The pack contains the Rust algorithm source, a complete local-process MNIST runner, an API/dashboard scaffold, and staged Flower boundaries. See `PACK_STATUS.md`: Python structure and unit tests were verified while Rust/Node builds and the end-to-end MNIST smoke run still require the pinned target toolchain.
+The pack contains the Rust algorithm source, a verified local-process MNIST runner, an API/dashboard scaffold, and staged Flower boundaries. On the target macOS arm64 machine, the pinned toolchain, full repository check, Rust bridge, and five-round smoke run pass; Flower deployment, durable control orchestration, and dashboard integration remain staged. See `PACK_STATUS.md` for the exact verification record.
 
 ## Technology choices
 
