@@ -102,6 +102,8 @@ Payload fields:
 }
 ```
 
+For a hard-gated update, `reason_codes` are authoritative: component scores are zero, `anomaly_score` is the hard-rejection sentinel `1`, innovation is zero, and Rust `ClientHistory` remains unchanged because soft scoring did not run.
+
 Ground-truth malicious fields are simulator-only evaluation labels and must never be passed into the Rust scoring function. For coordinate median and trimmed mean, `weight_is_defined` is false because those aggregators do not expose a meaningful per-client contribution weight; do not compute malicious-weight-mass or detector TPR/FPR from diagnostic placeholder values.
 
 ### `round_aggregated`

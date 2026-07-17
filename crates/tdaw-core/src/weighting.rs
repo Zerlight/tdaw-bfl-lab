@@ -6,6 +6,8 @@ use crate::{
     WeightDecision,
 };
 
+const HARD_REJECTION_ANOMALY_SCORE: f64 = 1.0;
+
 /// Score all clients in a round and produce normalized, capped weights.
 pub fn score_round(
     evidence: &[ClientEvidence],
@@ -17,16 +19,25 @@ pub fn score_round(
         return Err(TdawError::EmptyEvidence);
     }
 
+    let hard_reasons_by_client: Vec<Vec<String>> = evidence
+        .iter()
+        .map(|item| hard_rejection_reasons(item, config))
+        .collect();
     let log_norms: Vec<f64> = evidence
         .iter()
-        .map(|item| item.fingerprint.log_l2_norm)
+        .zip(&hard_reasons_by_client)
+        .filter(|(_, reasons)| reasons.is_empty())
+        .map(|(item, _)| item.fingerprint.log_l2_norm)
         .collect();
+    if log_norms.is_empty() {
+        return Err(TdawError::NoAcceptedUpdates);
+    }
     let (norm_center, norm_mad) = median_absolute_deviation(&log_norms, config.scoring.epsilon)?;
 
     let mut decisions = Vec::with_capacity(evidence.len());
     let mut next_histories = histories.clone();
 
-    for item in evidence {
+    for (item, hard_reasons) in evidence.iter().zip(hard_reasons_by_client) {
         let prior = histories
             .get(&item.client_id)
             .cloned()
@@ -34,6 +45,22 @@ pub fn score_round(
                 trust: config.temporal.initial_trust,
                 ..ClientHistory::default()
             });
+
+        if !hard_reasons.is_empty() {
+            decisions.push(WeightDecision {
+                client_id: item.client_id.clone(),
+                sample_count: item.sample_count,
+                component_scores: ComponentScores::default(),
+                anomaly_score: HARD_REJECTION_ANOMALY_SCORE,
+                anomaly_innovation: 0.0,
+                trust: prior.trust,
+                accepted: false,
+                reason_codes: hard_reasons,
+                raw_weight: 0.0,
+                normalized_weight: 0.0,
+            });
+            continue;
+        }
 
         let norm_z = (item.fingerprint.log_l2_norm - norm_center) / norm_mad;
         let component_scores = ComponentScores {
@@ -92,18 +119,6 @@ pub fn score_round(
 
         let mut accepted = true;
         let mut reason_codes = Vec::new();
-        if item.fingerprint.finite_ratio < config.scoring.min_finite_ratio {
-            accepted = false;
-            reason_codes.push("non_finite_update".to_owned());
-        }
-        if item.fingerprint.l2_norm > config.scoring.absolute_max_norm {
-            accepted = false;
-            reason_codes.push("absolute_norm_cap".to_owned());
-        }
-        if config.scoring.reject_zero_norm && item.fingerprint.l2_norm <= config.scoring.epsilon {
-            accepted = false;
-            reason_codes.push("zero_update".to_owned());
-        }
         if prior.rounds_seen >= config.scoring.min_rounds_before_soft_reject
             && anomaly_score >= config.scoring.reject_threshold
         {
@@ -197,6 +212,20 @@ fn has_hard_rejection(reason_codes: &[String]) -> bool {
     })
 }
 
+fn hard_rejection_reasons(item: &ClientEvidence, config: &TdawConfig) -> Vec<String> {
+    let mut reasons = Vec::new();
+    if item.fingerprint.finite_ratio < config.scoring.min_finite_ratio {
+        reasons.push("non_finite_update".to_owned());
+    }
+    if item.fingerprint.l2_norm > config.scoring.absolute_max_norm {
+        reasons.push("absolute_norm_cap".to_owned());
+    }
+    if config.scoring.reject_zero_norm && item.fingerprint.l2_norm <= config.scoring.epsilon {
+        reasons.push("zero_update".to_owned());
+    }
+    reasons
+}
+
 fn weighted_component_score(scores: &ComponentScores, config: &TdawConfig) -> f64 {
     let weighted = config.scoring.norm_weight * scores.norm
         + config.scoring.direction_weight * scores.direction
@@ -279,9 +308,25 @@ fn validate_config(config: &TdawConfig) -> Result<()> {
             "temporal.rho must be in [0, 1]".to_owned(),
         ));
     }
-    if config.temporal.worsening_penalty < 0.0 || config.temporal.recovery_bonus < 0.0 {
+    if !config.temporal.worsening_penalty.is_finite()
+        || !config.temporal.recovery_bonus.is_finite()
+        || config.temporal.worsening_penalty < 0.0
+        || config.temporal.recovery_bonus < 0.0
+    {
         return Err(TdawError::InvalidConfig(
-            "temporal penalties must be non-negative".to_owned(),
+            "temporal penalties must be finite and non-negative".to_owned(),
+        ));
+    }
+    let innovation_disabled =
+        config.temporal.worsening_penalty == 0.0 && config.temporal.recovery_bonus == 0.0;
+    if !innovation_disabled && config.temporal.worsening_penalty <= config.temporal.recovery_bonus {
+        return Err(TdawError::InvalidConfig(
+            "temporal.worsening_penalty must exceed temporal.recovery_bonus".to_owned(),
+        ));
+    }
+    if !(0.0..=1.0).contains(&config.temporal.initial_trust) {
+        return Err(TdawError::InvalidConfig(
+            "temporal.initial_trust must be in [0, 1]".to_owned(),
         ));
     }
     if config.weighting.temperature <= 0.0 {

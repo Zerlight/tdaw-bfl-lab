@@ -50,6 +50,8 @@ Hard gates run before soft scoring:
 - reject absurd absolute norm above a configured safety cap;
 - optionally reject exact-zero updates after a warm-up period.
 
+Hard-gated updates are excluded from round statistics and soft scoring, cannot be restored by the fallback policy, and do not advance `ClientHistory` in the Rust core. Their decisions use zero component scores, `anomaly_score = 1` as a hard-rejection sentinel, zero innovation, unchanged trust, and an authoritative hard-gate reason code.
+
 ### Optional layerwise extension
 
 For the MLP, record norm ratios per parameter tensor or layer. Do not use a full per-coordinate fingerprint. A layerwise extension is useful as a LEGATO-inspired ablation, but it is not P0.
@@ -123,9 +125,10 @@ where:
 - `rho` controls memory;
 - `eta` is the worsening penalty;
 - `kappa` is the recovery bonus;
-- require `eta > kappa` for fast punishment and slower restoration.
+- `eta` and `kappa` must be finite and non-negative;
+- require `eta > kappa` for fast punishment and slower restoration when the innovation term is enabled; `eta = kappa = 0` explicitly disables innovation for the fingerprint-only and EMA ablations.
 
-New clients begin at `initial_trust`, not perfect trust. A minimum number of observations can be required before hard rejection based only on history.
+New clients begin at `initial_trust` in `[0, 1]`, not perfect trust. A minimum number of observations can be required before hard rejection based only on history.
 
 In the MVP, a client's history advances only when that client participates. Thus `d_i^t` means the change since its **last observed update**, not necessarily the immediately preceding global round. Time-gap decay or staleness correction is a useful ablation but is not part of P0.
 
