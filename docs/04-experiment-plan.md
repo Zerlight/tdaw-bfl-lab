@@ -149,7 +149,7 @@ The first three TDAW stages have a committed matched trio:
 
 All other workload, attack, validation, scoring, weighting, and clipping fields match. Keeping the temporal fingerprint component disabled in all three makes fingerprint-only → EMA isolate trust memory and EMA → full isolate innovation/hysteresis.
 
-Run `mise run run-sweep` after the smoke path passes. It crosses malicious fractions `0`, `0.2`, and `0.4` with IID, Dirichlet `alpha = 1.0`, and Dirichlet `alpha = 0.3`, producing nine paired cases. Each timestamped `.data/sweeps/p1-coverage-*` directory contains materialized per-case inputs, fully resolved run artifacts, and consolidated `summary.json` plus `summary.csv`. The consolidated files are checkpointed after every case, failed cases remain present rather than being silently dropped, captured child output is retained beside each reported run, and an existing sweep directory is never overwritten.
+Run `mise run run-sweep` after the smoke path passes. It crosses malicious fractions `0`, `0.2`, and `0.4` with IID, Dirichlet `alpha = 1.0`, and Dirichlet `alpha = 0.3`, producing nine paired cases. Each timestamped `.data/sweeps/p1-coverage-*` directory contains materialized per-case inputs, fully resolved run artifacts, and consolidated `summary.json` plus `summary.csv`. The files are checkpointed after every case and replaced atomically; JSON is the checkpoint authority and CSV is its derived table. Failed cases remain present rather than being silently dropped, captured child output is retained only after its reported directory is validated beneath the expected run root, and the sweep root is atomically reserved rather than overwritten.
 
 ## 7. Expected plots
 

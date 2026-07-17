@@ -35,7 +35,7 @@ On macOS arm64 under the pinned mise toolchain:
 - frozen bootstrap and the PyO3 editable extension build pass;
 - repository validation and environment doctor pass, including Flower, Ray, PyTorch, torchvision, and the Rust bridge;
 - Rust formatting, Clippy with warnings denied, workspace tests, and native core/API builds pass;
-- Python formatting, Ruff, strict mypy, and all 55 tests pass;
+- Python formatting, Ruff, strict mypy, and all 58 tests pass;
 - Next.js formatting, ESLint, typecheck, and production build pass;
 - the deterministic five-round MNIST sign-flip smoke experiment completes, records the Git commit and environment, and emits 47 schema-valid events.
 - the matched fingerprint-only, temporal-EMA, and full sign-flip ablations complete with distinct state paths and the declared detector, oracle, and timing fields;

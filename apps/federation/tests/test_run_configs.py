@@ -46,6 +46,24 @@ def _write_json(path: Path, value: dict[str, Any]) -> None:
     path.write_text(json.dumps(value, indent=2) + "\n", encoding="utf-8")
 
 
+def _detector(*, tpr: float, fpr: float, malicious_weight_mass: float) -> dict[str, Any]:
+    return {
+        "available": True,
+        "reason": None,
+        "low_weight_threshold": 0.01,
+        "malicious_support": 1,
+        "honest_support": 4,
+        "honest_rejection_rate": 0.0,
+        "accepted_count": 4,
+        "tpr": tpr,
+        "fpr": fpr,
+        "precision": 0.8,
+        "f1": 0.8,
+        "malicious_weight_mass": malicious_weight_mass,
+        "weight_entropy": 1.0,
+    }
+
+
 def _fabricate_run(
     case: Any,
     run_dir: Path,
@@ -73,12 +91,11 @@ def _fabricate_run(
         "rounds": [
             {
                 "round": 1,
-                "detector": {
-                    "available": True,
-                    "tpr": 0.5,
-                    "fpr": 0.1,
-                    "malicious_weight_mass": 0.2,
-                },
+                "detector": _detector(
+                    tpr=0.5,
+                    fpr=0.1,
+                    malicious_weight_mass=0.2,
+                ),
                 "oracle_honest_mean_distance": 2.0,
                 "timing_ms": {
                     "round_wall": 10.0,
@@ -87,12 +104,11 @@ def _fabricate_run(
             },
             {
                 "round": 2,
-                "detector": {
-                    "available": True,
-                    "tpr": 1.0,
-                    "fpr": 0.0,
-                    "malicious_weight_mass": 0.1,
-                },
+                "detector": _detector(
+                    tpr=1.0,
+                    fpr=0.0,
+                    malicious_weight_mass=0.1,
+                ),
                 "oracle_honest_mean_distance": 1.0,
                 "timing_ms": {
                     "round_wall": 14.0,
@@ -207,6 +223,7 @@ def test_consolidated_json_and_csv_have_matching_rows(tmp_path: Path) -> None:
     assert payload["runs"][0]["mean_timing_ms_rust_scoring_weighting"] == 3.0
     assert payload["runs"][0]["partition_manifest_hash"] == "manifest-iid-1.0"
     assert payload["runs"][2]["error_message"] == "synthetic failure"
+    assert not list(sweep_dir.glob(".summary.*.tmp"))
 
     for json_row, csv_row in zip(payload["runs"], csv_rows, strict=True):
         assert set(json_row) == set(csv_row)
@@ -269,6 +286,68 @@ def test_process_logs_are_persisted_with_run_artifacts(tmp_path: Path) -> None:
 
     assert (run_dir / "stdout.log").read_text(encoding="utf-8") == "stdout contents\n"
     assert (run_dir / "stderr.log").read_text(encoding="utf-8") == "stderr contents\n"
+
+
+def test_reported_run_directory_must_be_a_direct_child_of_case_output(
+    tmp_path: Path,
+) -> None:
+    cases = run_configs.build_sweep_cases(_base_config(), tmp_path / "sweep")
+    expected_root = Path(cases[0].config.run.output_dir)
+    expected_root.mkdir(parents=True)
+    valid = expected_root / "run"
+    valid.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+
+    assert run_configs._validated_run_dir(cases[0], valid) == valid.resolve()
+    with pytest.raises(ValueError, match="not a direct child"):
+        run_configs._validated_run_dir(cases[0], outside)
+
+
+def test_completed_run_rejects_non_finite_required_metrics(tmp_path: Path) -> None:
+    sweep_dir = tmp_path / "sweep"
+    case = run_configs.build_sweep_cases(_base_config(), sweep_dir)[0]
+    run_dir = tmp_path / "run"
+    _fabricate_run(case, run_dir, "run", aggregation_variant="full")
+    summary_path = run_dir / "summary.json"
+    summary = json.loads(summary_path.read_text(encoding="utf-8"))
+    summary["final_accuracy"] = float("nan")
+    _write_json(summary_path, summary)
+
+    with pytest.raises(ValueError, match=r"summary\.final_accuracy must be a finite number"):
+        run_configs.summarize_completed_run(case, tmp_path / "config.json", run_dir)
+
+
+def test_checkpoint_keeps_previous_files_when_staging_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    json_path = tmp_path / "summary.json"
+    csv_path = tmp_path / "summary.csv"
+    json_path.write_text("old json\n", encoding="utf-8")
+    csv_path.write_text("old csv\n", encoding="utf-8")
+    original_write = run_configs._write_temp_file
+    calls = 0
+
+    def fail_second_write(path: Path, content: str) -> Path:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise OSError("synthetic staging failure")
+        return original_write(path, content)
+
+    monkeypatch.setattr(run_configs, "_write_temp_file", fail_second_write)
+
+    with pytest.raises(OSError, match="synthetic staging failure"):
+        run_configs._replace_checkpoint_files(
+            json_path=json_path,
+            json_text="new json\n",
+            csv_path=csv_path,
+            csv_text="new csv\n",
+        )
+
+    assert json_path.read_text(encoding="utf-8") == "old json\n"
+    assert csv_path.read_text(encoding="utf-8") == "old csv\n"
+    assert not list(tmp_path.glob(".summary.*.tmp"))
 
 
 def test_main_refuses_existing_explicit_sweep_directory(tmp_path: Path) -> None:

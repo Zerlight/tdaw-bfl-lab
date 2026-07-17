@@ -5,9 +5,13 @@ from __future__ import annotations
 
 import argparse
 import csv
+import io
 import json
+import math
+import os
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -35,6 +39,17 @@ DETECTOR_METRICS = (
     "accepted_count",
     "weight_entropy",
     "low_weight_threshold",
+)
+NULLABLE_DETECTOR_METRICS = frozenset(
+    {
+        "tpr",
+        "fpr",
+        "precision",
+        "f1",
+        "honest_rejection_rate",
+        "malicious_weight_mass",
+        "weight_entropy",
+    }
 )
 BASE_COLUMNS = (
     "case_id",
@@ -167,9 +182,16 @@ def _read_json_object(path: Path) -> dict[str, Any]:
     return value
 
 
-def _number(value: Any) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+def _finite_number(value: Any, field: str, *, nullable: bool = False) -> float | None:
+    if value is None and nullable:
         return None
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(value)
+    ):
+        suffix = " or null" if nullable else ""
+        raise ValueError(f"{field} must be a finite number{suffix}")
     return float(value)
 
 
@@ -200,11 +222,37 @@ def summarize_completed_run(
     resolved = _read_json_object(run_dir / "resolved-config.json")
     partition_manifest = _read_json_object(run_dir / "partition-manifest.json")
     summary = _read_json_object(run_dir / "summary.json")
+    if summary.get("status") != "completed":
+        raise ValueError("completed run summary must have status='completed'")
     rounds = _round_objects(summary)
-    final_round = rounds[-1]
-    final_detector = final_round.get("detector", {})
-    if not isinstance(final_detector, dict):
-        raise ValueError("final round detector must be an object")
+    detectors: list[dict[str, Any]] = []
+    timings_by_round: list[dict[str, Any]] = []
+    oracle_distances: list[float | None] = []
+    for index, item in enumerate(rounds, start=1):
+        detector = item.get("detector")
+        if not isinstance(detector, dict):
+            raise ValueError(f"round {index} detector must be an object")
+        timings = item.get("timing_ms")
+        if not isinstance(timings, dict) or not timings:
+            raise ValueError(f"round {index} timing_ms must be a non-empty object")
+        if "oracle_honest_mean_distance" not in item:
+            raise ValueError(f"round {index} must contain oracle_honest_mean_distance")
+        detectors.append(detector)
+        timings_by_round.append(timings)
+        oracle_distances.append(
+            _finite_number(
+                item["oracle_honest_mean_distance"],
+                f"round {index} oracle_honest_mean_distance",
+                nullable=True,
+            )
+        )
+    final_detector = detectors[-1]
+    final_available = final_detector.get("available")
+    if not isinstance(final_available, bool):
+        raise ValueError("final round detector.available must be a boolean")
+    final_reason = final_detector.get("reason")
+    if final_reason is not None and not isinstance(final_reason, str):
+        raise ValueError("final round detector.reason must be a string or null")
 
     data = resolved.get("data", {})
     run = resolved.get("run", {})
@@ -252,18 +300,20 @@ def summarize_completed_run(
             "aggregation_variant", aggregation.get("tdaw_variant")
         ),
         "round_count": len(rounds),
-        "final_accuracy": _number(summary.get("final_accuracy")),
-        "best_accuracy": _number(summary.get("best_accuracy")),
-        "final_loss": _number(summary.get("final_loss")),
-        "duration_ms": _number(summary.get("duration_ms")),
-        "final_detector_available": final_detector.get("available"),
-        "final_detector_reason": final_detector.get("reason"),
-        "final_oracle_honest_mean_distance": _number(
-            final_round.get("oracle_honest_mean_distance")
+        "final_accuracy": _finite_number(
+            summary.get("final_accuracy"), "summary.final_accuracy"
         ),
-        "mean_oracle_honest_mean_distance": _mean(
-            [_number(item.get("oracle_honest_mean_distance")) for item in rounds]
+        "best_accuracy": _finite_number(
+            summary.get("best_accuracy"), "summary.best_accuracy"
         ),
+        "final_loss": _finite_number(summary.get("final_loss"), "summary.final_loss"),
+        "duration_ms": _finite_number(
+            summary.get("duration_ms"), "summary.duration_ms"
+        ),
+        "final_detector_available": final_available,
+        "final_detector_reason": final_reason,
+        "final_oracle_honest_mean_distance": oracle_distances[-1],
+        "mean_oracle_honest_mean_distance": _mean(oracle_distances),
         "error_type": None,
         "error_message": None,
         "stdout_tail": None,
@@ -271,30 +321,34 @@ def summarize_completed_run(
     }
 
     for metric in DETECTOR_METRICS:
-        record[f"final_detector_{metric}"] = _number(final_detector.get(metric))
-        values = []
-        for item in rounds:
-            detector = item.get("detector", {})
+        nullable = metric in NULLABLE_DETECTOR_METRICS
+        values: list[float | None] = []
+        for index, detector in enumerate(detectors, start=1):
+            if metric not in detector:
+                raise ValueError(f"round {index} detector must contain {metric}")
             values.append(
-                _number(detector.get(metric)) if isinstance(detector, dict) else None
+                _finite_number(
+                    detector[metric],
+                    f"round {index} detector.{metric}",
+                    nullable=nullable,
+                )
             )
+        record[f"final_detector_{metric}"] = values[-1]
         record[f"mean_detector_{metric}"] = _mean(values)
 
-    timing_keys = sorted(
-        {
-            str(key)
-            for item in rounds
-            if isinstance(item.get("timing_ms"), dict)
-            for key in item["timing_ms"]
-        }
-    )
+    timing_keys = sorted(timings_by_round[0])
+    expected_timing_keys = set(timing_keys)
+    for index, timings in enumerate(timings_by_round[1:], start=2):
+        if set(timings) != expected_timing_keys:
+            raise ValueError(f"round {index} timing_ms keys do not match round 1")
     for key in timing_keys:
-        values = []
-        for item in rounds:
-            timings = item.get("timing_ms", {})
-            values.append(
-                _number(timings.get(key)) if isinstance(timings, dict) else None
+        values = [
+            _finite_number(
+                timings[key],
+                f"round {index} timing_ms.{key}",
             )
+            for index, timings in enumerate(timings_by_round, start=1)
+        ]
         record[f"mean_timing_ms_{key}"] = _mean(values)
     return record
 
@@ -353,6 +407,18 @@ def write_process_logs(run_dir: Path, stdout: str, stderr: str) -> None:
     (run_dir / "stderr.log").write_text(stderr, encoding="utf-8")
 
 
+def _validated_run_dir(case: SweepCase, run_dir: Path) -> Path:
+    expected_root = Path(case.config.run.output_dir).resolve()
+    candidate = run_dir.resolve()
+    if candidate.parent != expected_root:
+        raise ValueError(
+            f"reported run directory {candidate} is not a direct child of {expected_root}"
+        )
+    if not candidate.is_dir():
+        raise ValueError(f"reported run directory does not exist: {candidate}")
+    return candidate
+
+
 def run_sweep_case(case: SweepCase, config_path: Path) -> dict[str, Any]:
     process = subprocess.run(
         [sys.executable, "-m", "tdaw_fl.local_sim", "--config", str(config_path)],
@@ -362,27 +428,35 @@ def run_sweep_case(case: SweepCase, config_path: Path) -> dict[str, Any]:
     )
     reported_status: str | None
     run_dir: Path | None
+    result_error: ValueError | None = None
     try:
-        reported_status, run_dir = parse_run_result(process.stdout)
-    except ValueError:
+        reported_status, reported_run_dir = parse_run_result(process.stdout)
+        run_dir = _validated_run_dir(case, reported_run_dir)
+    except ValueError as error:
         reported_status = None
         run_dir = None
+        result_error = error
     if run_dir is not None:
         write_process_logs(run_dir, process.stdout, process.stderr)
 
     if process.returncode != 0:
+        error_message = f"local runner exited with status {process.returncode}"
+        if result_error is not None:
+            error_message = f"{error_message}; {result_error}"
         return failed_run_record(
             case,
             config_path,
             returncode=process.returncode,
             error_type="child_process_failed",
-            error_message=f"local runner exited with status {process.returncode}",
+            error_message=error_message,
             stdout=process.stdout,
             stderr=process.stderr,
             run_dir=run_dir,
         )
 
     try:
+        if result_error is not None:
+            raise result_error
         if reported_status != "completed" or run_dir is None:
             raise ValueError("successful child did not report status='completed'")
         return summarize_completed_run(case, config_path, run_dir)
@@ -404,8 +478,9 @@ def write_consolidated_outputs(
     base_config_path: Path,
     records: list[dict[str, Any]],
 ) -> tuple[Path, Path]:
-    """Write matching versioned JSON and CSV run tables."""
-    sweep_dir.mkdir(parents=True, exist_ok=True)
+    """Atomically checkpoint JSON authority and its derived CSV run table."""
+    if not sweep_dir.is_dir():
+        raise FileNotFoundError(f"sweep directory does not exist: {sweep_dir}")
     extra_columns = sorted(
         {key for record in records for key in record if key not in BASE_COLUMNS}
     )
@@ -433,14 +508,70 @@ def write_consolidated_outputs(
 
     json_path = sweep_dir / "summary.json"
     csv_path = sweep_dir / "summary.csv"
-    json_path.write_text(
-        json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    json_text = (
+        json.dumps(
+            payload,
+            allow_nan=False,
+            indent=2,
+            sort_keys=True,
+        )
+        + "\n"
     )
-    with csv_path.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=columns)
-        writer.writeheader()
-        writer.writerows(normalized)
+    csv_buffer = io.StringIO(newline="")
+    writer = csv.DictWriter(csv_buffer, fieldnames=columns)
+    writer.writeheader()
+    writer.writerows(normalized)
+    _replace_checkpoint_files(
+        json_path=json_path,
+        json_text=json_text,
+        csv_path=csv_path,
+        csv_text=csv_buffer.getvalue(),
+    )
     return json_path, csv_path
+
+
+def _write_temp_file(path: Path, content: str) -> Path:
+    temporary_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            "w",
+            encoding="utf-8",
+            newline="",
+            dir=path.parent,
+            prefix=f".{path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as handle:
+            temporary_path = Path(handle.name)
+            handle.write(content)
+            handle.flush()
+            os.fsync(handle.fileno())
+        return temporary_path
+    except Exception:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
+        raise
+
+
+def _replace_checkpoint_files(
+    *,
+    json_path: Path,
+    json_text: str,
+    csv_path: Path,
+    csv_text: str,
+) -> None:
+    """Replace CSV first so JSON always remains the authoritative checkpoint."""
+    temporary_paths: list[Path] = []
+    try:
+        temporary_csv = _write_temp_file(csv_path, csv_text)
+        temporary_paths.append(temporary_csv)
+        temporary_json = _write_temp_file(json_path, json_text)
+        temporary_paths.append(temporary_json)
+        temporary_csv.replace(csv_path)
+        temporary_json.replace(json_path)
+    finally:
+        for temporary_path in temporary_paths:
+            temporary_path.unlink(missing_ok=True)
 
 
 def _sweep_status(records: list[dict[str, Any]]) -> str:
@@ -481,10 +612,12 @@ def default_sweep_dir(now: datetime | None = None) -> Path:
 def main(argv: list[str] | None = None) -> None:
     args = _parse_args(argv)
     sweep_dir = default_sweep_dir() if args.sweep_dir is None else args.sweep_dir
-    if sweep_dir.exists():
-        raise FileExistsError(f"sweep directory already exists: {sweep_dir}")
     base = ExperimentConfig.from_file(args.base_config)
     cases = build_sweep_cases(base, sweep_dir)
+    try:
+        sweep_dir.mkdir(parents=True, exist_ok=False)
+    except FileExistsError as error:
+        raise FileExistsError(f"sweep directory already exists: {sweep_dir}") from error
     config_paths = write_sweep_configs(cases, sweep_dir)
 
     records: list[dict[str, Any]] = []
