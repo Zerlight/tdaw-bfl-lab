@@ -38,6 +38,7 @@
 - Rust core and PyO3 bridge.
 - PyTorch/Flower orchestration.
 - Local vs Flower-visible vs SecAgg+ modes.
+- Long-lived SuperLink/SuperNode deployment topology and SuperExec isolation profile.
 - Experiment event/control/dashboard architecture.
 
 ## 6. Experimental setup
@@ -47,6 +48,7 @@
 - Baselines/ablations.
 - Seeds and tuning procedure.
 - Utility, robustness, and cost metrics.
+- Manifest-backed logical identity mapping, container image versions, resource limits, and startup/readiness accounting.
 
 ## 7. Results
 
@@ -70,7 +72,7 @@
 
 - No formal proof.
 - Small dataset/model and few clients.
-- Simulated clients.
+- Workshop-scale logical clients; containerized Flower nodes are not a production cross-device deployment.
 - Visible-update privacy limitation.
 - Secure scoring/MPC as future work.
 - Better heterogeneity-aware and layerwise fingerprints.

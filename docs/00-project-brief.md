@@ -36,7 +36,7 @@ Included:
 - sign-flip/scaling, Gaussian/random update, and label-flip attacks;
 - server-side root/validation data in the default research mode;
 - Rust algorithm implementation and timing;
-- local-process simulator, then a Flower visible-update mode;
+- a single-process reference simulator, then a long-lived multi-container Flower visible-update federation;
 - a Flower SecAgg+ comparison profile only after the main experiment works;
 - a web dashboard for run control and inspection.
 

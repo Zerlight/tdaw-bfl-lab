@@ -7,6 +7,8 @@
 - Clients may own heterogeneous MNIST label distributions.
 - The simulator knows which clients are malicious for evaluation, but the weighting algorithm does not receive that ground-truth label.
 - Individual model deltas are visible to the server in `local-research` and `flower-visible` modes.
+- `local-research` runs logical clients in one trusted simulator process; `flower-visible` runs stable logical clients through long-lived SuperNodes. This operational separation does not change the server-visible-update trust model.
+- A missing or unavailable training container is a dropout/infrastructure failure. It is not evidence that the client submitted a malicious update.
 
 ## Adversary
 
@@ -53,6 +55,8 @@ It must not say:
 Model deltas and gradients can leak training information. The default mode intentionally exposes individual updates to support detection. Use MNIST only, keep the project offline, and do not substitute real private data.
 
 Flower SecAgg+ protects individual updates from server inspection by revealing only an aggregate. That privacy property removes the evidence used by TDAW. A future privacy-and-robustness design would require secure validation, MPC, zero-knowledge constraints, trusted hardware, or another protocol that computes/checks weights without revealing updates. This is a research gap, not an implementation toggle.
+
+Docker or OrbStack container boundaries do not provide secure aggregation, protect updates from the centralized server, or make untrusted code safe to run with host privileges. Only the Rust control API receives PostgreSQL credentials; the local runner/ServerApp receives only its unique artifact path, and training nodes receive neither. No application component receives the Docker Engine socket. The local Flower profile is confined to the private Compose network and loopback-bound control endpoints; a multi-machine profile requires TLS plus SuperNode authentication/registration.
 
 ## Non-IID false positives
 

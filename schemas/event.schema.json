@@ -122,7 +122,10 @@
       "properties": {
         "configuration_hash": { "type": "string" },
         "seed": { "type": "integer", "minimum": 0 },
-        "mode": { "enum": ["local-research", "flower-visible", "flower-secaggplus"] },
+        "mode": {
+          "enum": ["local-research", "flower-visible", "flower-secaggplus"],
+          "description": "Experiment execution mode; it does not describe per-round container lifecycle."
+        },
         "device": { "type": "string" },
         "model": { "type": "string" },
         "model_parameter_count": { "type": "integer", "minimum": 1 },
@@ -148,7 +151,8 @@
           "type": "array",
           "items": { "type": "string" },
           "minItems": 1,
-          "uniqueItems": true
+          "uniqueItems": true,
+          "description": "Manifest-derived logical IDs such as client-00; never Flower node IDs, container names, or Compose ordinals."
         },
         "global_model_checksum": { "type": "string" },
         "learning_rate": { "type": "number", "exclusiveMinimum": 0 },
@@ -176,7 +180,10 @@
         "training"
       ],
       "properties": {
-        "client_id": { "type": "string" },
+        "client_id": {
+          "type": "string",
+          "description": "Manifest-derived logical client ID resolved server-side from the run-scoped node mapping."
+        },
         "sample_count": { "type": "integer", "minimum": 0 },
         "is_malicious_ground_truth": { "type": "boolean" },
         "is_configured_malicious_client": { "type": "boolean" },

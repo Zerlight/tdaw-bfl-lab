@@ -8,7 +8,7 @@ Generated for the NUS summer workshop prototype. This file separates **present s
 - Pure Rust TDAW core source with deterministic unit tests.
 - PyO3/maturin bridge source exposing TDAW and robust baseline aggregation.
 - Single-process Python MNIST runner with deterministic partitions, attacks, server validation, events, summaries, and baseline selection.
-- Staged Flower adapter boundary with explicit visible-update and SecAgg+ modes.
+- Staged Flower adapter boundary with explicit visible-update and SecAgg+ modes, plus a documented long-lived Compose/SuperNode target topology.
 - Rust Axum lifecycle API scaffold.
 - Next.js dashboard scaffold using SWR, ECharts, React Hook Form, Zod, TanStack Table only, and generated coss UI source components.
 - mise tasks, committed lockfiles, example configs, schemas, CI scaffold, and repository validation script.
@@ -26,7 +26,7 @@ Generated for the NUS summer workshop prototype. This file separates **present s
 - Rust compilation, Clippy, and Rust unit tests: the build environment did not contain Cargo/Rust.
 - PyO3 extension build and the five-round MNIST smoke run: these require the pinned Rust/Python toolchain and MNIST download.
 - pnpm install, Next.js typecheck/lint/build, and coss registry generation: dependencies were not installed in the build environment.
-- Flower execution: intentionally staged until the local vertical slice is verified with the current official Flower template.
+- Flower adapter execution and the multi-container Deployment Runtime federation remain unimplemented and unverified; the single-process local reference is verified separately below.
 
 ## Verified on the target machine
 

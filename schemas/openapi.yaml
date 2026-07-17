@@ -4,8 +4,8 @@ info:
   version: 0.1.0
   description: >-
     Local workshop control plane. The startup implementation provides lifecycle
-    scaffolding; SQLite persistence, process supervision, and live metric queries
-    are P1 tasks.
+    scaffolding; PostgreSQL/SQLx persistence through Docker Compose or OrbStack,
+    process supervision, and live metric queries are P1 tasks.
 servers:
   - url: http://127.0.0.1:8787
 paths:
@@ -66,6 +66,9 @@ paths:
       - $ref: "#/components/parameters/ExperimentId"
     post:
       operationId: startExperiment
+      description: >-
+        Target behavior: spawn one local-research runner or submit a run to the
+        already-running Flower federation. Never creates training containers.
       responses:
         "200":
           description: Experiment queued
@@ -78,6 +81,9 @@ paths:
       - $ref: "#/components/parameters/ExperimentId"
     post:
       operationId: stopExperiment
+      description: >-
+        Target behavior: stop the tracked local runner or cancel the tracked
+        Flower run without tearing down shared federation infrastructure.
       responses:
         "200":
           description: Experiment marked stopped
@@ -177,7 +183,9 @@ components:
       type: object
       required: [client_id, accepted, anomaly_score, trust, weight, weight_is_defined]
       properties:
-        client_id: { type: string }
+        client_id:
+          type: string
+          description: Manifest-derived logical client ID, never a Flower node ID or container identity.
         sample_count: { type: integer, minimum: 0 }
         is_malicious_ground_truth: { type: boolean }
         is_configured_malicious_client: { type: boolean }

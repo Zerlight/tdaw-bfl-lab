@@ -21,6 +21,13 @@ Use `execution.mode = "local-research"` first, then `"flower-visible"`.
 
 In both modes, the centralized server receives individual model deltas. This is intentional: server-side current-round fingerprinting, validation, and per-client weighting require access to individual updates. Treat Flower SecAgg+ as a separate comparison mode, not as a transparent switch. Under SecAgg+, the server sees only the aggregate, so the default weighting design cannot run unchanged.
 
+The modes have deliberately different deployment shapes:
+
+- `local-research` is the deterministic reference: one supervised Python process simulates all logical clients.
+- `flower-visible` targets a long-lived Docker Compose federation compatible with OrbStack: one SuperLink and one explicitly configured SuperNode per logical client. Under Flower's default `subprocess` isolation, the SuperLink and every SuperNode auto-start a SuperExec in the same container environment. An optional full `process` profile externalizes one server-side SuperExec and one client-side SuperExec per SuperNode.
+- The control API starts/stops one local runner, but submits/cancels Flower runs against the existing federation. It does not create client containers per round and must not receive the Docker Engine socket.
+- Only the Rust control API receives PostgreSQL credentials. The local runner/ServerApp receives a unique artifact path; training nodes receive neither database credentials nor that path.
+
 ## Architecture boundary
 
 - **Rust owns:** fingerprint extraction, robust statistics, temporal trust state, rejection, weighting, clipping, aggregation, algorithm benchmarks, experiment control API.
@@ -65,7 +72,7 @@ Acceptance criteria:
 
 ## After the local vertical slice
 
-Port the same client training function into Flower's current `ClientApp`/`ServerApp` structure. Implement a custom visible-update strategy by overriding the server-side aggregation path. Keep the Rust function and event schema unchanged so local and Flower modes can be compared.
+Port the same client training function into Flower's current `ClientApp`/`ServerApp` structure. Implement a custom visible-update strategy by overriding the server-side aggregation path. Keep the Rust function and event schema unchanged so local and Flower modes can be compared. After simulation equivalence passes, deploy the adapter to the long-lived Compose federation described above; container startup time is infrastructure setup, not round time.
 
 Only after that comparison works should you add a Flower SecAgg+ profile. In that profile, disable individual fingerprinting and clearly label the run as aggregate-only. Do not accept unverified client-supplied fingerprints as trustworthy evidence.
 

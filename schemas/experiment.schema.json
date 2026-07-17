@@ -38,7 +38,11 @@
       ],
       "properties": {
         "root": { "type": "string", "minLength": 1 },
-        "num_clients": { "type": "integer", "minimum": 2 },
+        "num_clients": {
+          "type": "integer",
+          "minimum": 2,
+          "description": "Number of logical data partitions/clients, not a request to create containers."
+        },
         "partition": { "enum": ["iid", "dirichlet"] },
         "dirichlet_alpha": { "type": "number", "exclusiveMinimum": 0 },
         "validation_size": { "type": "integer", "minimum": 1 },
@@ -134,7 +138,10 @@
       "additionalProperties": false,
       "required": ["mode", "device", "allow_python_fallback", "emit_stdout_events"],
       "properties": {
-        "mode": { "enum": ["local-research", "flower-visible", "flower-secaggplus"] },
+        "mode": {
+          "enum": ["local-research", "flower-visible", "flower-secaggplus"],
+          "description": "Selects experiment observability and runtime semantics. Flower infrastructure is provisioned independently and remains long-lived."
+        },
         "device": { "type": "string", "minLength": 1 },
         "allow_python_fallback": { "type": "boolean" },
         "emit_stdout_events": { "type": "boolean" }

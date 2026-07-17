@@ -27,7 +27,7 @@ flowchart LR
 
   EV[Versioned JSONL events]
   API[Rust Axum control API]
-  DB[(SQLite target)]
+  DB[(PostgreSQL target\nDocker Compose / OrbStack)]
   UI[Next.js dashboard\nSWR + coss UI + ECharts\nTanStack Table only]
 
   GM --> PY
@@ -55,20 +55,48 @@ flowchart LR
 ```text
 Repository process                    Responsibility
 ─────────────────────────────────────────────────────────────────────
-Python simulator / Flower process     Data, model, local training, attacks
+Python local runner                    One-process deterministic reference
+Flower SuperLink + SuperNodes          Long-lived federation infrastructure
+Flower SuperExec                       App-process launcher; colocated by default
+Flower ServerApp / ClientApp           Run-scoped app execution
 Rust tdaw-core via Python extension    Fingerprints, trust, weights, aggregate
 Rust control-api                       Create/start/stop/index experiments
 Next.js dev/server process             Experiment UI and plots
-SQLite + run directories               Metadata, JSONL, summaries, artifacts
+PostgreSQL + run directories           Metadata in PostgreSQL; JSONL, summaries, artifacts in files
 ```
 
-The first vertical slice can run the simulator directly and write files. The control API and web UI are integrated afterward, which keeps experiment correctness independent of frontend progress.
+The first vertical slice can run the simulator directly and write files. The control API and web UI are integrated afterward, which keeps experiment correctness independent of frontend progress. PostgreSQL stores control-plane experiment metadata only; resolved configs, JSONL events, summaries, logs, and other run artifacts remain in per-run directories.
+
+## Execution and container topology
+
+```mermaid
+flowchart LR
+  API["Rust control API"] <--> DB[("PostgreSQL metadata")]
+  API -->|"local-research: spawn one process"| LOCAL["Python local runner\nall logical clients"]
+  API -->|"flower-visible: submit/cancel run"| SL["Long-lived Flower SuperLink"]
+  SL --> SSX["Colocated SuperExec"]
+  SSX --> SA["Run-scoped ServerApp"]
+  SL <--> SN1["SuperNode 0"]
+  SL <--> SNN["SuperNode N"]
+  SN1 --> CSX1["Colocated SuperExec"]
+  SNN --> CSXN["Colocated SuperExec"]
+  CSX1 --> CA1["Run-scoped ClientApp\nclient-00"]
+  CSXN --> CAN["Run-scoped ClientApp\nclient-N"]
+  LOCAL --> RUNS[("Per-run artifacts")]
+  SA --> RUNS
+```
+
+`local-research` remains the paired scientific reference: one supervised Python process executes logical clients with deterministic IDs, partitions, and seed streams. `flower-visible` uses a long-lived Docker Compose federation compatible with OrbStack and Docker Engine. The workshop matrix assigns one explicit SuperNode to each logical client. For every reply, the server resolves the observed Flower source node ID through a run-scoped deployment/partition mapping to a zero-padded logical ID such as `client-00`, derived from SuperNode `node-config` `partition-id` and the run's materialized partition manifest. Unknown, duplicate, or remapped identities fail the run; client-reported IDs are not trusted. TDAW history is keyed by project `run_id` plus logical client ID and never by a container name or Compose replica ordinal.
+
+Flower `subprocess` isolation is the default: the SuperLink and every SuperNode auto-start a SuperExec in the same container environment, which manages run-scoped ServerApp/ClientApp processes without doubling the container count. An optional full `process` profile externalizes one server-side SuperExec and one client-side SuperExec per SuperNode when stronger runtime separation is itself being measured. Anonymous `docker compose --scale` replicas are not sufficient unless they can prove the required run-scoped identity mapping.
+
+The control API never receives the Docker Engine socket. It supervises one local runner process or submits/cancels a Flower run against the existing SuperLink and stores `flower_run_id` separately from the project UUID `run_id`. Only the Rust control API receives PostgreSQL credentials. The local runner/ServerApp receives a unique artifact path and owns event/artifact writes. Training nodes receive the global model and run configuration and return model deltas, sample counts, and bounded metrics; they receive neither database credentials nor artifact write access.
 
 ## Data passed across boundaries
 
 ### Client to server
 
-- client ID;
+- server-observed transport identity, resolved through the run mapping to a manifest-derived logical client ID;
 - number of local examples used;
 - flattened model delta;
 - bounded training metrics that are not trusted as security evidence;
@@ -115,7 +143,7 @@ flowchart TD
   A --> S[flower-secaggplus]
 
   L --> LV[One process simulates logical clients\nserver sees individual deltas]
-  F --> FV[Flower ClientApp/ServerApp\ncustom Strategy sees individual deltas]
+  F --> FV[Long-lived Flower federation\ncustom Strategy sees individual deltas]
   S --> SA[Flower SecAgg+ workflow\nserver sees aggregate only]
 
   LV --> T[TDAW fingerprint + temporal weighting]
@@ -165,4 +193,4 @@ sequenceDiagram
   S->>E: Append client_decision, round_aggregated, evaluation events
 ```
 
-In Flower-visible mode, Flower replaces the client-selection/message transport portions of this sequence. The Rust call and event contracts should remain equivalent. In Flower-SecAgg+ mode, the per-client Rust call is removed because the server receives only the aggregate.
+In Flower-visible mode, Flower replaces the client-selection/message transport portions of this sequence. The SuperLink and SuperNodes are already running before the experiment starts, each selected logical client retains its manifest-backed identity, and no container is created inside a round. The Rust call and event contracts should remain equivalent. In Flower-SecAgg+ mode, the per-client Rust call is removed because the server receives only the aggregate.

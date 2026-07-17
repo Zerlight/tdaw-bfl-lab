@@ -30,6 +30,8 @@ Experiment list and quick-create form:
 - create/start/stop actions;
 - status, latest accuracy, duration, and link to detail.
 
+Mode selects the experiment runtime; it is not a container-count control. The dashboard must not expose SuperNode, SuperExec, Compose, or Docker lifecycle controls. Any future `flower_run_id` display is read-only diagnostic metadata and remains hidden until the public API contract explicitly adds it.
+
 ### `/experiments/[id]`
 
 - lifecycle/status header;
@@ -55,7 +57,7 @@ Experiment list and quick-create form:
 
 Use TanStack Table only for this data grid:
 
-- client ID;
+- manifest-derived logical client ID (for example, `client-00`), never a Flower node/container identity;
 - sample count;
 - selected round;
 - ground-truth attack label in simulator runs;

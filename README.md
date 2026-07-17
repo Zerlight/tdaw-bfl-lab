@@ -28,6 +28,14 @@ MNIST partitions
     -> Next.js experiment dashboard
 ```
 
+## Target execution topology
+
+Today, only the single-process `local-research` runner is implemented; the Flower deployment and control orchestration below remain staged P1 work.
+
+`local-research` will remain the scientific reference: one Python process runs every logical client with deterministic selection, partitions, and seed streams. `flower-visible` will be the deployment comparison: a long-lived Docker Compose federation, compatible with OrbStack, contains one Flower SuperLink and one explicitly configured SuperNode per logical client. Under Flower's default `subprocess` isolation, the SuperLink and every SuperNode auto-start a SuperExec in the same container environment to manage run-scoped ServerApp/ClientApp processes. An optional full `process` profile will use one external server-side SuperExec plus one external client-side SuperExec per SuperNode when stronger runtime separation is being measured.
+
+The control API will supervise one local runner or submit/cancel a run against the existing Flower federation. It will not create containers per round or receive the Docker Engine socket. Only the Rust control API will receive PostgreSQL credentials. The local runner or ServerApp will receive its unique artifact path and write resolved configs, JSONL events, summaries, and logs; training nodes will receive neither database credentials nor shared artifact write access.
+
 ## Quick start
 
 ```bash
@@ -55,7 +63,7 @@ The pack contains the Rust algorithm source, a complete local-process MNIST runn
 | Python bridge | PyO3 + maturin (`tdaw-py`) |
 | Training | PyTorch, torchvision, MNIST |
 | Federated orchestration | Flower; visible-update strategy first, SecAgg+ comparison later |
-| Control plane | Rust, Axum; SQLite/SQLx is the target persistence layer |
+| Control plane | Rust, Axum; PostgreSQL/SQLx is the target metadata store, run locally with Docker Compose or OrbStack |
 | Frontend | Next.js, React, SWR, coss UI, TanStack Table only, Apache ECharts |
 | Toolchain | mise, uv, pnpm, Cargo |
 

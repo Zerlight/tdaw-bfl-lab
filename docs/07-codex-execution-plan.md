@@ -109,17 +109,24 @@ Tasks:
 3. Share model/data/train/attack functions with the local simulator.
 4. Implement a custom strategy aggregation method that delegates to Rust.
 5. Emit the same event schema as local mode.
+6. Add a long-lived Docker Compose federation with a pinned SuperLink and one explicitly configured SuperNode per logical client.
+7. Derive stable zero-padded logical IDs such as `client-00` from SuperNode `node-config` `partition-id` and each run's deterministic materialized partition manifest, never from transient node/container IDs.
+8. Use Flower `subprocess` isolation by default; add a full optional `process` profile with one external server-side SuperExec and one external client-side SuperExec per SuperNode.
+9. Resolve server-observed `Message.metadata.src_node_id` through the run's deployment/partition mapping, reject unknown/duplicate/remapped identities, and scope TDAW history by project `run_id`.
 
 Acceptance:
 
 - a synthetic round produces the same aggregate in local and Flower-visible modes;
 - a small Flower simulation completes;
+- the Compose federation becomes ready once and remains running across rounds and runs;
+- each server-observed source node resolves to exactly one manifest-backed logical client identity for the run;
+- only the Rust control API receives PostgreSQL credentials; the ServerApp gets a unique artifact path and training nodes get neither;
 - no algorithm formula is duplicated in Python;
 - Flower-specific records do not leak into the core contracts.
 
 Suggested Codex prompt:
 
-> Consult the current official Flower quickstart and strategy documentation. Implement flower-visible mode using the repository's existing training and Rust aggregation functions. Add an equivalence test against the local simulator on synthetic updates. Do not add SecAgg+ yet.
+> Consult the current official Flower quickstart, Docker Compose, and isolation-mode documentation. Implement flower-visible mode using the repository's existing training and Rust aggregation functions. First prove simulation equivalence, then add a long-lived Compose federation with explicit manifest-backed SuperNodes and `subprocess` isolation. Give PostgreSQL credentials only to the Rust control API, give the ServerApp only its unique artifact path, and add an equivalence test against the local simulator on synthetic updates. Do not add SecAgg+ yet.
 
 ## Phase 5 — Rust control API and persistence
 
@@ -127,10 +134,11 @@ Read: `schemas/openapi.yaml`, `docs/05-api-and-event-contracts.md`.
 
 Tasks:
 
-- add SQLx/SQLite migrations;
+- add PostgreSQL/SQLx migrations and a Docker Compose service compatible with OrbStack;
 - persist experiments and process state;
 - write resolved config files;
-- spawn commands through argument arrays, never a shell string;
+- spawn one `local-research` runner through an argument array, never a shell string;
+- submit/cancel Flower runs against the existing SuperLink and persist `flower_run_id` separately from the project UUID `run_id`;
 - capture stdout/stderr and parse JSONL incrementally;
 - reconcile orphaned processes/runs on startup;
 - implement metrics/client/sample endpoints.
@@ -141,11 +149,15 @@ Acceptance:
 - invalid configs return structured 4xx errors;
 - path traversal and shell injection attempts are rejected;
 - one experiment process cannot overwrite another run directory;
-- API tests use a temporary SQLite database and a stub child process.
+- Flower start/stop does not create, destroy, or restart SuperNodes;
+- the control API does not receive the Docker Engine socket;
+- API tests use an isolated temporary PostgreSQL database and a stub child process;
+- Flower lifecycle tests use a stub run-submission boundary rather than Docker;
+- local PostgreSQL binds only to loopback, persists through a named Docker volume, and becomes healthy before the API starts.
 
 Suggested Codex prompt:
 
-> Implement durable experiment lifecycle in crates/control-api using SQLite/SQLx and the OpenAPI draft. Use safe process spawning with explicit args and per-run directories. Add integration tests with a stub process. Do not connect the frontend until API contracts pass.
+> Implement durable experiment lifecycle in crates/control-api using PostgreSQL/SQLx and the OpenAPI draft. Provide a standard Docker Compose PostgreSQL service that works with OrbStack, keep control metadata in PostgreSQL and run artifacts on disk, and supervise one local runner through explicit args. The control API alone receives PostgreSQL credentials; it passes only a unique artifact path to runner boundaries. For Flower modes, submit/cancel runs against the already-running federation without exposing the Docker Engine socket. Add integration tests with an isolated PostgreSQL database, a stub local process, and a stub Flower submission boundary. Do not connect the frontend until API contracts pass.
 
 ## Phase 6 — dashboard integration
 

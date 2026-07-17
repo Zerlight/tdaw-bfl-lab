@@ -22,6 +22,10 @@ This repository supports a short NUS summer workshop study of temporal/history-a
 - The initial research mode exposes individual client model deltas to the server.
 - Do not claim secure aggregation, client privacy, or production security in that mode.
 - Flower SecAgg+ is a separate aggregate-only experiment mode because it prevents server inspection of individual updates.
+- Keep `local-research` as the deterministic single-process reference. In `flower-visible`, use a long-lived Flower federation with one SuperLink and explicitly configured SuperNodes; do not create or destroy client containers per round.
+- Prefer Flower's default `subprocess` isolation for the workshop deployment: the SuperLink and every SuperNode auto-start a SuperExec in the same container environment. A full `process` profile with one external server-side SuperExec and one external client-side SuperExec per SuperNode is optional and must be measured separately.
+- Only the Rust control API receives PostgreSQL credentials. Local runner/ServerApp processes receive a unique run-artifact path. Training nodes receive global model/run configuration and return model deltas, sample counts, and bounded metrics; they receive neither database credentials nor artifact write access.
+- Do not mount the Docker Engine socket into the control API. The API may supervise one local runner process or submit/cancel a run against an already-running Flower federation.
 - Custom fingerprinting, scoring, temporal state, weighting, clipping, and aggregation logic belongs in `crates/tdaw-core`.
 - Python may orchestrate and convert tensors, but must not become the authoritative duplicate implementation of TDAW.
 - Use the term `model update` or `model delta`; use `gradient` only when mathematically justified.
@@ -33,7 +37,7 @@ This repository supports a short NUS summer workshop study of temporal/history-a
 
 - `crates/tdaw-core`: pure Rust algorithms and tests.
 - `crates/tdaw-py`: thin PyO3/maturin adapter; no algorithm policy.
-- `crates/control-api`: experiment process/control API; target storage is SQLite.
+- `crates/control-api`: experiment process/control API; target metadata storage is PostgreSQL through SQLx, run locally with Docker Compose or OrbStack.
 - `apps/federation`: PyTorch/MNIST simulator and Flower adapter.
 - `apps/web`: experiment dashboard.
 - `configs`: committed reproducible experiment configurations.
@@ -46,12 +50,12 @@ This repository supports a short NUS summer workshop study of temporal/history-a
 - Reject NaN/Inf updates before scoring or aggregation.
 - Validate vector dimensions and non-empty accepted sets.
 - Keep all per-client decisions explainable through component scores and reason codes.
-- Never log complete model updates to JSONL, SQLite, or the browser.
+- Never log complete model updates to JSONL, PostgreSQL, or the browser.
 - Store timestamps in UTC and durations in milliseconds or microseconds with units in field names.
 - Version event and configuration schemas.
 - Record Git commit, resolved config, dependency/runtime versions, seed, client partition manifest hash, and malicious-client IDs for every run.
 - Separate algorithm time from Python/Rust bridge conversion time and model-training time.
-- Avoid new services until a local file/SQLite solution is proven insufficient.
+- PostgreSQL is the planned control-plane metadata store. Avoid additional persistence services until local run files and PostgreSQL are proven insufficient.
 
 ## Test expectations
 

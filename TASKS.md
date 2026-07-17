@@ -27,13 +27,18 @@ Status markers: `[ ]` not started, `[-]` in progress, `[x]` complete.
 - [ ] Keep local training and attack functions shared with the local simulator.
 - [ ] Implement a custom strategy that receives individual `ArrayRecord` updates and delegates decisions to Rust.
 - [ ] Confirm local-process and Flower-visible runs produce equivalent aggregate updates on a synthetic deterministic round.
+- [ ] Add a long-lived Docker Compose federation with a pinned SuperLink and one explicitly configured SuperNode per logical client; derive stable zero-padded `client-00`-style IDs from SuperNode `node-config` `partition-id` and each run's materialized partition manifest.
+- [ ] Use Flower `subprocess` isolation by default; keep a full optional `process` profile with one external server-side SuperExec and one external client-side SuperExec per SuperNode.
+- [ ] Resolve server-observed `Message.metadata.src_node_id` through the run's deployment/partition mapping to a logical `client_id`; fail on unknown, duplicate, or remapped identities and scope TDAW history by project `run_id`.
+- [ ] Give PostgreSQL credentials only to the Rust control API; give the local runner/ServerApp only its unique artifact path and keep both away from training-node containers.
 - [ ] Document platform constraints, especially Ray/WSL considerations.
 
 ## P1 — control API and dashboard
 
-- [ ] Replace the control API in-memory store with SQLite/SQLx migrations.
+- [ ] Replace the control API in-memory store with PostgreSQL/SQLx migrations and a Docker Compose service compatible with OrbStack.
 - [ ] Persist experiment configs, lifecycle, event file path, summary, and process exit status.
-- [ ] Spawn and stop simulator/Flower processes safely without shell interpolation.
+- [ ] Spawn and stop one local simulator process safely without shell interpolation.
+- [ ] Submit and cancel Flower runs against the long-lived federation without mounting the Docker Engine socket or creating per-round containers.
 - [ ] Parse JSONL incrementally and expose paginated metrics/client-decision endpoints.
 - [x] Initialize coss UI, review the generated component/license diff, and replace temporary primitives.
 - [ ] Connect the dashboard to the API with SWR polling.

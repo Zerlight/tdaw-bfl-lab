@@ -139,6 +139,16 @@ All final results must state:
 9. Compare local and Flower-visible modes.
 10. Compare Flower-visible and SecAgg+ overhead with TDAW disabled in SecAgg+.
 
+The local/Flower comparison is paired at the experiment boundary:
+
+- use the same resolved training configuration, seed, malicious-client IDs, and partition-manifest hash;
+- map the server-observed Flower source node ID through the run's deployment/partition mapping to the same stable logical client ID used locally; reject unknown, duplicate, or remapped identities;
+- start the long-lived SuperLink and SuperNodes before timed runs, with one explicit SuperNode per logical client in the workshop matrix;
+- use Flower `subprocess` isolation for the primary comparison and label the optional full `process` profile—one external server-side SuperExec and one external client-side SuperExec per SuperNode—as a distinct deployment condition;
+- record image versions/digests, node count, isolation mode, CPU/memory limits, and `flower_run_id` separately from the project `run_id`;
+- report image build, container startup, and federation readiness separately; retain Flower submission and SuperExec app-process launch in end-to-end orchestration timing;
+- treat node loss as dropout/infrastructure failure rather than a detector-positive update.
+
 The first three TDAW stages have a committed matched trio:
 
 | Config | Variant | Temporal fingerprint weight | `rho` | Worsening penalty | Recovery bonus | Soft-reject warm-up |
@@ -176,6 +186,6 @@ events.jsonl
 summary.json
 ```
 
-The resolved configuration—not the original partial TOML—is the source of truth for analysis. Before round 1, the runner expands a partial `aggregation.tdaw` object through the authoritative Rust defaults and persists that complete object in `resolved-config.json`.
+The resolved configuration—not the original partial TOML—is the source of truth for analysis. Before round 1, the runner expands a partial `aggregation.tdaw` object through the authoritative Rust defaults and persists that complete object in `resolved-config.json`. Flower-visible runs additionally record `flower_run_id`, the observed-node-to-logical-client mapping, pinned container images, isolation profile, and resource limits in `environment.json` or a referenced deployment manifest. TDAW history is scoped by project `run_id` and cannot carry across runs merely because the federation is long-lived.
 
 When a run is supervised by the paired sweep (or later by the control API), the supervisor also captures `stdout.log` and `stderr.log` beside these artifacts. The sweep checkpoints its consolidated tables after each finished case; interruption preserves every prior checkpoint, while output from the currently active child is captured only after that child exits.

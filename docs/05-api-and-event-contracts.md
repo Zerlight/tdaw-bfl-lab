@@ -27,7 +27,19 @@ GET    /api/v1/experiments/{id}/samples
 GET    /api/v1/experiments/{id}/artifacts
 ```
 
-The startup API implements only lifecycle scaffolding. Codex should add SQLite and process supervision before connecting the UI to real runs.
+The startup API implements only lifecycle scaffolding. Codex should add PostgreSQL/SQLx persistence through a Docker Compose service compatible with OrbStack, plus process supervision, before connecting the UI to real runs. PostgreSQL owns control-plane experiment metadata; versioned JSONL events and run artifacts remain filesystem-backed.
+
+### Execution-mode lifecycle target
+
+- Starting a `local-research` experiment validates and persists its resolved config, creates one unique run directory, then spawns exactly one simulator subprocess through an executable plus explicit argument array.
+- Starting a Flower experiment submits a run to an already-running, long-lived SuperLink and persists the returned `flower_run_id` as internal reconciliation metadata distinct from the project UUID `run_id`. It is not added to the public `Experiment` schema until a UI/debugging use requires it. The API does not create SuperNodes, invoke per-round Compose operations, or receive the Docker Engine socket.
+- Stopping a local experiment terminates its tracked simulator process with a timeout. Stopping a Flower experiment cancels the tracked Flower run; it does not tear down shared federation infrastructure.
+- Only the Rust control API receives PostgreSQL credentials. The local runner/ServerApp receives its unique run-artifact path. Training nodes receive the global model/run config and return model deltas, sample counts, and bounded metrics through Flower; they receive neither database credentials nor artifact write access.
+- The server maps each observed Flower source node ID through the run's deployment/partition mapping to a manifest-derived logical client ID such as `client-00`. Unknown, duplicate, or remapped identities fail the run, and client-reported IDs are not trusted for TDAW.
+- TDAW history is scoped by project `run_id` plus logical client ID. Long-lived SuperNodes never carry trust state across experiments.
+- Container or node loss is recorded as dropout/infrastructure failure. It must not be synthesized into a detector-positive client decision.
+
+The long-lived federation is deployment infrastructure and is prepared independently through Docker Compose/OrbStack. Readiness is a prerequisite for accepting a Flower start request; image build and container startup do not contribute to experiment round timing.
 
 `RoundMetric` mirrors the aggregation method/variant/backend, detector object, oracle distance, and named timing breakdown from `round_aggregated`. `ClientDecision` always includes `weight_is_defined`; consumers must not interpret the numeric `weight` placeholder as a contribution when that flag is false.
 
