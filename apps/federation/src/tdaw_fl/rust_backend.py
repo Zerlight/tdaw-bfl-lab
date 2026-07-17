@@ -121,12 +121,13 @@ def aggregate_tdaw(
     ]
     fingerprints = dict(payload["fingerprints"])
     next_histories = dict(payload["outcome"]["next_histories"])
-    next_fingerprints = {
-        client_id: fingerprint
-        for client_id, fingerprint in fingerprints.items()
-        if int(next_histories[client_id]["rounds_seen"])
-        > int(histories.get(client_id, {}).get("rounds_seen", 0))
-    }
+    next_fingerprints = {}
+    for client_id, fingerprint in fingerprints.items():
+        next_history = next_histories.get(client_id)
+        if next_history is not None and int(next_history["rounds_seen"]) > int(
+            histories.get(client_id, {}).get("rounds_seen", 0)
+        ):
+            next_fingerprints[client_id] = fingerprint
     diagnostics = dict(payload["aggregation"])
     total_bridge_wall_us = (time.perf_counter() - total_bridge_started) * 1_000_000.0
 

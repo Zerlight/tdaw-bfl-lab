@@ -140,7 +140,10 @@ def test_sign_flip_receives_less_weight_through_the_rust_bridge() -> None:
     assert weights["attacker"] < weights["honest-b"]
 
 
-def test_hard_rejected_fingerprint_is_not_returned_as_next_state() -> None:
+@pytest.mark.parametrize("has_prior_history", [False, True])
+def test_hard_rejected_fingerprint_is_not_returned_as_next_state(
+    has_prior_history: bool,
+) -> None:
     prior = {
         "trust": 0.6,
         "last_anomaly": 0.2,
@@ -153,14 +156,17 @@ def test_hard_rejected_fingerprint_is_not_returned_as_next_state() -> None:
         sample_counts=[10, 10],
         reference=np.ones(2, dtype=np.float64),
         previous_fingerprints={},
-        histories={"non-finite": prior},
+        histories={"non-finite": prior} if has_prior_history else {},
         validation_loss_deltas=[0.0, None],
         config={},
     )
 
     assert "non-finite" in output.fingerprints
     assert "non-finite" not in output.next_fingerprints
-    assert output.next_histories["non-finite"] == prior
+    if has_prior_history:
+        assert output.next_histories["non-finite"] == prior
+    else:
+        assert "non-finite" not in output.next_histories
 
 
 def test_zero_innovation_ema_retains_history_across_rounds() -> None:
