@@ -4,17 +4,17 @@ Status: **passed on macOS arm64 under the pinned mise toolchain** on 2026-07-18.
 
 ## Reproducibility record
 
-- Git commit: `97dbbce90d8180bf3442e7b681a69a3ce72c8b21` (clean worktree recorded by the run)
+- Git commit: `f59f1fe31aa730fd62ac4b0d26228f5a17b8e1fb` (clean worktree recorded by the run)
 - Seed: `20260717`
-- Reference run: `.data/runs/smoke-tdaw-signflip-20260717T180943Z-2fce3a55`
-- Summary SHA-256: `a66a5c5df4ae95f8d78a837abf4aa0bc144d3458fd04d602f316dffa9e38819d`
+- Reference run: `.data/runs/smoke-tdaw-signflip-20260717T181659Z-fee213fb`
+- Summary SHA-256: `c469da8078e2cc106973517ff5e86d2acf61bd13f5610ceb18787aa55d370ca4`
 - Configuration hash: `cbf3252c1b951e27a799927dbe02ead2879fcf3b6ecfe1662ca370981d51e3a5`
 - Partition manifest hash: `6dd8f69bc757869395556fe379e671a0456b3266558023d8730aa5481e2fbc5a`
 - Calibration label histogram: `[19, 22, 22, 32, 24, 14, 38, 35, 27, 23]`.
 - Result: five rounds completed; final and best test accuracy were both `0.712`, with final test loss `1.840512367248535`.
 - Artifact check: `mise run run-smoke` verified all six expected files, their cross-file IDs and hashes, Git provenance, and all 47 JSONL events against `schemas/event.schema.json` with format checking enabled.
 
-A same-seed companion run at `.data/runs/smoke-tdaw-signflip-20260717T181010Z-b921d35d` produced the same resolved configuration, partition manifest, malicious client (`client-04`), per-round client selections, and global-model checksums. Scientific summary values were identical after excluding run IDs and wall-clock timings.
+A same-seed companion run at `.data/runs/smoke-tdaw-signflip-20260717T181743Z-7552d857` produced the same resolved configuration, partition manifest, malicious client (`client-04`), per-round client selections, and global-model checksums. Scientific summary values were identical after excluding run IDs and wall-clock timings.
 
 ## Weighting behavior
 
@@ -34,8 +34,8 @@ Milliseconds per round from the reference run:
 
 | Round | Bridge wall | Fingerprint | Scoring | Aggregation |
 | ---: | ---: | ---: | ---: | ---: |
-| 1 | 16.818 | 6.812 | 0.064 | 6.730 |
-| 2 | 26.014 | 15.766 | 0.044 | 6.741 |
-| 3 | 26.789 | 16.303 | 0.048 | 6.672 |
-| 4 | 26.618 | 16.352 | 0.034 | 6.888 |
-| 5 | 26.420 | 16.116 | 0.035 | 6.711 |
+| 1 | 17.665 | 7.026 | 0.106 | 7.280 |
+| 2 | 26.767 | 16.256 | 0.036 | 7.075 |
+| 3 | 43.253 | 25.976 | 0.041 | 11.196 |
+| 4 | 27.846 | 16.647 | 0.040 | 7.393 |
+| 5 | 30.694 | 16.481 | 0.039 | 10.160 |
