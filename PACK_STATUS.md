@@ -10,8 +10,10 @@ Generated for the NUS summer workshop prototype. This file separates **present s
 - Single-process Python MNIST runner with deterministic partitions, attacks, server validation, events, summaries, and baseline selection.
 - Staged Flower adapter boundary with explicit visible-update and SecAgg+ modes.
 - Rust Axum lifecycle API scaffold.
-- Next.js dashboard scaffold using SWR, ECharts, React Hook Form, Zod, and TanStack Table only.
-- mise tasks, example configs, schemas, CI scaffold, and repository validation script.
+- Next.js dashboard scaffold using SWR, ECharts, React Hook Form, Zod, TanStack Table only, and generated coss UI source components.
+- mise tasks, committed lockfiles, example configs, schemas, CI scaffold, and repository validation script.
+
+`PACK_MANIFEST.json` records the original generated startup pack. It is provenance, not a live manifest after target-machine bootstrap and coss generation; Git and the committed lockfiles are the working-tree source of truth.
 
 ## Verified in the artifact-build environment
 
@@ -25,6 +27,18 @@ Generated for the NUS summer workshop prototype. This file separates **present s
 - PyO3 extension build and the five-round MNIST smoke run: these require the pinned Rust/Python toolchain and MNIST download.
 - pnpm install, Next.js typecheck/lint/build, and coss registry generation: dependencies were not installed in the build environment.
 - Flower execution: intentionally staged until the local vertical slice is verified with the current official Flower template.
+
+## Verified on the target machine
+
+On macOS arm64 under the pinned mise toolchain:
+
+- frozen bootstrap and the PyO3 editable extension build pass;
+- repository validation and environment doctor pass, including Flower, Ray, PyTorch, torchvision, and the Rust bridge;
+- Rust formatting, Clippy with warnings denied, workspace tests, and native core/API builds pass;
+- Python formatting, Ruff, strict mypy, and all 12 tests pass;
+- Next.js formatting, ESLint, typecheck, and production build pass.
+
+The five-round MNIST smoke run remains the final target-machine setup verification step. The separate algorithm edge-case coverage backlog remains in `TASKS.md`.
 
 ## First Codex objective
 

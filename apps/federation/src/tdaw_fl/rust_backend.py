@@ -26,8 +26,8 @@ class AggregationOutput:
 
 def extension_available() -> bool:
     try:
-        import tdaw_py  # type: ignore[import-not-found]  # noqa: F401
-    except Exception:  # noqa: BLE001
+        import tdaw_py  # noqa: F401 - importing verifies extension availability
+    except Exception:
         return False
     return True
 
@@ -44,14 +44,16 @@ def aggregate_tdaw(
     config: dict[str, Any],
 ) -> AggregationOutput:
     try:
-        import tdaw_py  # type: ignore[import-not-found]
-    except Exception as error:  # noqa: BLE001
+        import tdaw_py
+    except Exception as error:
         raise RustBackendUnavailable(
             "tdaw_py is unavailable; run the maturin develop step from mise run bootstrap"
         ) from error
 
     updates = np.ascontiguousarray(updates, dtype=np.float64)
-    reference_array = None if reference is None else np.ascontiguousarray(reference, dtype=np.float64)
+    reference_array = (
+        None if reference is None else np.ascontiguousarray(reference, dtype=np.float64)
+    )
     bridge_started = time.perf_counter()
     payload_json, aggregate = tdaw_py.decide_and_aggregate(
         client_ids,
@@ -92,7 +94,7 @@ def aggregate_baseline(
         aggregate = weights @ updates
     elif method in {"coordinate_median", "trimmed_mean"}:
         try:
-            import tdaw_py  # type: ignore[import-not-found]
+            import tdaw_py
 
             if method == "coordinate_median":
                 aggregate = tdaw_py.coordinate_median(updates)
@@ -100,7 +102,7 @@ def aggregate_baseline(
                 aggregate = tdaw_py.trimmed_mean(updates, trim_fraction)
             aggregate = np.ascontiguousarray(aggregate, dtype=np.float64)
             weights = np.full(len(sample_counts), 1.0 / len(sample_counts))
-        except Exception as error:  # noqa: BLE001
+        except Exception as error:
             if not allow_python_fallback:
                 raise RustBackendUnavailable(
                     f"Rust baseline {method} unavailable; rebuild tdaw_py"

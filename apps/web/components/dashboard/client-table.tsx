@@ -19,12 +19,16 @@ const columns = [
   column.accessor("clientId", { header: "Client" }),
   column.accessor("malicious", {
     header: "Ground truth",
-    cell: (context) => <Badge>{context.getValue() ? "malicious" : "honest"}</Badge>,
+    cell: (context) => (
+      <Badge>{context.getValue() ? "malicious" : "honest"}</Badge>
+    ),
   }),
   column.accessor("attack", { header: "Attack" }),
   column.accessor("accepted", {
     header: "Decision",
-    cell: (context) => <Badge>{context.getValue() ? "accepted" : "rejected"}</Badge>,
+    cell: (context) => (
+      <Badge>{context.getValue() ? "accepted" : "rejected"}</Badge>
+    ),
   }),
   column.accessor("anomaly", {
     header: "Anomaly",
@@ -49,7 +53,9 @@ const columns = [
 ];
 
 export function ClientTable({ clients }: { clients: ClientDecision[] }) {
-  const [sorting, setSorting] = useState<SortingState>([{ id: "anomaly", desc: true }]);
+  const [sorting, setSorting] = useState<SortingState>([
+    { id: "anomaly", desc: true },
+  ]);
   const table = useReactTable({
     data: clients,
     columns,
@@ -79,9 +85,17 @@ export function ClientTable({ clients }: { clients: ClientDecision[] }) {
                         <button
                           type="button"
                           onClick={header.column.getToggleSortingHandler()}
-                          style={{ border: 0, background: "transparent", padding: 0, cursor: "pointer" }}
+                          style={{
+                            border: 0,
+                            background: "transparent",
+                            padding: 0,
+                            cursor: "pointer",
+                          }}
                         >
-                          {flexRender(header.column.columnDef.header, header.getContext())}
+                          {flexRender(
+                            header.column.columnDef.header,
+                            header.getContext(),
+                          )}
                           {header.column.getIsSorted() === "asc"
                             ? " ↑"
                             : header.column.getIsSorted() === "desc"
@@ -98,7 +112,12 @@ export function ClientTable({ clients }: { clients: ClientDecision[] }) {
               {table.getRowModel().rows.map((row) => (
                 <tr key={row.id}>
                   {row.getVisibleCells().map((cell) => (
-                    <td key={cell.id}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</td>
+                    <td key={cell.id}>
+                      {flexRender(
+                        cell.column.columnDef.cell,
+                        cell.getContext(),
+                      )}
+                    </td>
                   ))}
                 </tr>
               ))}

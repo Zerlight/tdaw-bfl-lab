@@ -56,17 +56,17 @@ def _bridge_check() -> dict[str, Any]:
             "attacker_weight": attacker["normalized_weight"],
             "honest_weight_total": honest_weight,
         }
-    except Exception as error:  # noqa: BLE001 - diagnostic report must include the root cause
+    except Exception as error:
         return {"ok": False, "error": f"{type(error).__name__}: {error}"}
 
 
 def build_report() -> dict[str, Any]:
     imports: dict[str, Any] = {}
-    for module_name in ["flwr", "numpy", "torch", "torchvision"]:
+    for module_name in ["flwr", "numpy", "ray", "torch", "torchvision"]:
         try:
             importlib.import_module(module_name)
             imports[module_name] = {"ok": True, "version": _package_version(module_name)}
-        except Exception as error:  # noqa: BLE001
+        except Exception as error:
             imports[module_name] = {
                 "ok": False,
                 "version": _package_version(module_name),

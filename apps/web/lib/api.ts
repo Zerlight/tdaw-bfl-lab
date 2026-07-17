@@ -2,18 +2,28 @@ import { z } from "zod";
 
 import type { ExperimentFormValues, ExperimentRecord } from "@/lib/types";
 
-const apiBase = process.env.NEXT_PUBLIC_TDAW_API_BASE ?? "http://127.0.0.1:8787";
+const apiBase =
+  process.env.NEXT_PUBLIC_TDAW_API_BASE ?? "http://127.0.0.1:8787";
 
 const experimentSchema = z.object({
   id: z.string(),
   name: z.string(),
-  status: z.enum(["draft", "queued", "running", "completed", "failed", "stopped"]),
+  status: z.enum([
+    "draft",
+    "queued",
+    "running",
+    "completed",
+    "failed",
+    "stopped",
+  ]),
   config: z.record(z.string(), z.unknown()),
   created_at_utc: z.string(),
   updated_at_utc: z.string(),
 });
 
-export async function fetchExperiments(url: string): Promise<ExperimentRecord[]> {
+export async function fetchExperiments(
+  url: string,
+): Promise<ExperimentRecord[]> {
   const response = await fetch(url);
   if (!response.ok) {
     throw new Error(`API request failed: ${response.status}`);
@@ -25,7 +35,9 @@ export function experimentsUrl() {
   return `${apiBase}/api/v1/experiments`;
 }
 
-export async function createExperiment(values: ExperimentFormValues): Promise<ExperimentRecord> {
+export async function createExperiment(
+  values: ExperimentFormValues,
+): Promise<ExperimentRecord> {
   const config = {
     run: { name: values.name, seed: 20260717, output_dir: ".data/runs" },
     model: { kind: "mlp_mnist", hidden_dim: 128 },
@@ -53,7 +65,11 @@ export async function createExperiment(values: ExperimentFormValues): Promise<Ex
         },
       },
     },
-    attack: { kind: values.attack, fraction: values.maliciousFraction, scale: 5 },
+    attack: {
+      kind: values.attack,
+      fraction: values.maliciousFraction,
+      scale: 5,
+    },
     execution: { mode: "local-research", device: "cpu" },
   };
   const response = await fetch(experimentsUrl(), {
@@ -68,7 +84,9 @@ export async function createExperiment(values: ExperimentFormValues): Promise<Ex
 }
 
 export async function startExperiment(id: string): Promise<ExperimentRecord> {
-  const response = await fetch(`${apiBase}/api/v1/experiments/${id}/start`, { method: "POST" });
+  const response = await fetch(`${apiBase}/api/v1/experiments/${id}/start`, {
+    method: "POST",
+  });
   if (!response.ok) {
     throw new Error(`Start failed: ${response.status}`);
   }

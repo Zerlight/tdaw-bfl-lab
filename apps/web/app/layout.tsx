@@ -5,20 +5,31 @@ import "./globals.css";
 import { Inter, Geist_Mono } from "next/font/google";
 import { cn } from "@/lib/utils";
 
-const geistMono = Geist_Mono({subsets:['latin'],variable:'--font-mono'});
+const geistMono = Geist_Mono({ subsets: ["latin"], variable: "--font-mono" });
 
-const interHeading = Inter({subsets:['latin'],variable:'--font-heading'});
+const interHeading = Inter({ subsets: ["latin"], variable: "--font-heading" });
 
-const inter = Inter({subsets:['latin'],variable:'--font-sans'});
+const inter = Inter({ subsets: ["latin"], variable: "--font-sans" });
 
 export const metadata: Metadata = {
   title: "TDAW-BFL Lab",
-  description: "Temporal weighting and Byzantine-robust MNIST experiment console",
+  description:
+    "Temporal weighting and Byzantine-robust MNIST experiment console",
 };
 
-export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
+export default function RootLayout({
+  children,
+}: Readonly<{ children: ReactNode }>) {
   return (
-    <html lang="en" className={cn("font-mono", inter.variable, interHeading.variable, geistMono.variable)}>
+    <html
+      lang="en"
+      className={cn(
+        "font-mono",
+        inter.variable,
+        interHeading.variable,
+        geistMono.variable,
+      )}
+    >
       <body>{children}</body>
     </html>
   );

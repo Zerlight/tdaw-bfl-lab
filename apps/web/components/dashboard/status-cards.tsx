@@ -4,9 +4,15 @@ import type { MetricPoint } from "@/lib/types";
 export function StatusCards({ metrics }: { metrics: MetricPoint[] }) {
   const latest = metrics.at(-1);
   const cards = [
-    ["Global accuracy", latest ? `${(latest.accuracy * 100).toFixed(1)}%` : "—"],
+    [
+      "Global accuracy",
+      latest ? `${(latest.accuracy * 100).toFixed(1)}%` : "—",
+    ],
     ["Validation/test loss", latest?.loss.toFixed(3) ?? "—"],
-    ["Malicious weight mass", latest ? `${(latest.maliciousWeightMass * 100).toFixed(1)}%` : "—"],
+    [
+      "Malicious weight mass",
+      latest ? `${(latest.maliciousWeightMass * 100).toFixed(1)}%` : "—",
+    ],
     ["False-positive rate", latest ? `${(latest.fpr * 100).toFixed(1)}%` : "—"],
   ];
   return (

@@ -43,6 +43,7 @@ The bridge accepts a contiguous `float64` NumPy matrix and copies each row into 
 - Apache ECharts 6 with `echarts-for-react`.
 - Tailwind CSS 4 and coss UI.
 - ESLint flat config. Next.js 16 removed `next lint`, so scripts invoke `eslint` directly.
+- ESLint 9.39.5 and TypeScript 6.0.3 are compatibility pins: the installed Next.js lint plugins reject ESLint 10, and `@typescript-eslint` rejects TypeScript 7. `@types/node` stays on major 24 to match the pinned runtime.
 
 coss UI setup:
 

@@ -1,9 +1,7 @@
 use std::collections::BTreeMap;
 
 use crate::statistics::median;
-use crate::{
-    AggregateConfig, AggregationResult, ClientUpdate, Result, TdawError, WeightDecision,
-};
+use crate::{AggregateConfig, AggregationResult, ClientUpdate, Result, TdawError, WeightDecision};
 
 /// Clip accepted client updates by a multiple of their median norm and return
 /// their normalized weighted mean.

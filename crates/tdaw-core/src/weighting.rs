@@ -21,17 +21,19 @@ pub fn score_round(
         .iter()
         .map(|item| item.fingerprint.log_l2_norm)
         .collect();
-    let (norm_center, norm_mad) =
-        median_absolute_deviation(&log_norms, config.scoring.epsilon)?;
+    let (norm_center, norm_mad) = median_absolute_deviation(&log_norms, config.scoring.epsilon)?;
 
     let mut decisions = Vec::with_capacity(evidence.len());
     let mut next_histories = histories.clone();
 
     for item in evidence {
-        let prior = histories.get(&item.client_id).cloned().unwrap_or(ClientHistory {
-            trust: config.temporal.initial_trust,
-            ..ClientHistory::default()
-        });
+        let prior = histories
+            .get(&item.client_id)
+            .cloned()
+            .unwrap_or(ClientHistory {
+                trust: config.temporal.initial_trust,
+                ..ClientHistory::default()
+            });
 
         let norm_z = (item.fingerprint.log_l2_norm - norm_center) / norm_mad;
         let component_scores = ComponentScores {
@@ -81,11 +83,10 @@ pub fn score_round(
             anomaly_score - prior.last_anomaly
         };
 
-        let base_trust = config.temporal.rho * prior.trust
-            + (1.0 - config.temporal.rho) * (1.0 - anomaly_score);
+        let base_trust =
+            config.temporal.rho * prior.trust + (1.0 - config.temporal.rho) * (1.0 - anomaly_score);
         let trust = clamp01(
-            base_trust
-                - config.temporal.worsening_penalty * anomaly_innovation.max(0.0)
+            base_trust - config.temporal.worsening_penalty * anomaly_innovation.max(0.0)
                 + config.temporal.recovery_bonus * (-anomaly_innovation).max(0.0),
         );
 
@@ -99,9 +100,7 @@ pub fn score_round(
             accepted = false;
             reason_codes.push("absolute_norm_cap".to_owned());
         }
-        if config.scoring.reject_zero_norm
-            && item.fingerprint.l2_norm <= config.scoring.epsilon
-        {
+        if config.scoring.reject_zero_norm && item.fingerprint.l2_norm <= config.scoring.epsilon {
             accepted = false;
             reason_codes.push("zero_update".to_owned());
         }
@@ -113,8 +112,8 @@ pub fn score_round(
         }
 
         let raw_weight = if accepted {
-            let sample_term = config.weighting.sample_power
-                * ((item.sample_count as f64) + 1.0).ln();
+            let sample_term =
+                config.weighting.sample_power * ((item.sample_count as f64) + 1.0).ln();
             let logit = sample_term + config.weighting.trust_weight * trust
                 - config.weighting.anomaly_weight * anomaly_score;
             (logit / config.weighting.temperature)
@@ -127,8 +126,7 @@ pub fn score_round(
         let anomaly_ema = if prior.rounds_seen == 0 {
             anomaly_score
         } else {
-            config.temporal.rho * prior.anomaly_ema
-                + (1.0 - config.temporal.rho) * anomaly_score
+            config.temporal.rho * prior.anomaly_ema + (1.0 - config.temporal.rho) * anomaly_score
         };
         next_histories.insert(
             item.client_id.clone(),
@@ -163,9 +161,7 @@ pub fn score_round(
             .iter()
             .enumerate()
             .filter(|(_, decision)| !has_hard_rejection(&decision.reason_codes))
-            .min_by(|(_, left), (_, right)| {
-                left.anomaly_score.total_cmp(&right.anomaly_score)
-            })
+            .min_by(|(_, left), (_, right)| left.anomaly_score.total_cmp(&right.anomaly_score))
             .map(|(index, _)| index)
             .ok_or(TdawError::NoAcceptedUpdates)?;
         let best = &mut decisions[best_index];
@@ -175,7 +171,10 @@ pub fn score_round(
         used_fallback = true;
     }
 
-    let raw_weights: Vec<f64> = decisions.iter().map(|decision| decision.raw_weight).collect();
+    let raw_weights: Vec<f64> = decisions
+        .iter()
+        .map(|decision| decision.raw_weight)
+        .collect();
     let accepted: Vec<bool> = decisions.iter().map(|decision| decision.accepted).collect();
     let normalized = capped_normalize(&raw_weights, &accepted, config.weighting.max_weight);
     for (decision, weight) in decisions.iter_mut().zip(normalized) {
@@ -188,7 +187,6 @@ pub fn score_round(
         used_fallback,
     })
 }
-
 
 fn has_hard_rejection(reason_codes: &[String]) -> bool {
     reason_codes.iter().any(|reason| {
@@ -228,7 +226,9 @@ fn capped_normalize(raw: &[f64], accepted: &[bool], requested_cap: f64) -> Vec<f
         return result;
     }
 
-    let feasible_cap = requested_cap.max(1.0 / accepted_indices.len() as f64).min(1.0);
+    let feasible_cap = requested_cap
+        .max(1.0 / accepted_indices.len() as f64)
+        .min(1.0);
     let mut active = accepted_indices;
     let mut remaining_mass = 1.0;
 
@@ -289,9 +289,7 @@ fn validate_config(config: &TdawConfig) -> Result<()> {
             "weighting.temperature must be positive".to_owned(),
         ));
     }
-    if !(0.0..=1.0).contains(&config.weighting.max_weight)
-        || config.weighting.max_weight == 0.0
-    {
+    if !(0.0..=1.0).contains(&config.weighting.max_weight) || config.weighting.max_weight == 0.0 {
         return Err(TdawError::InvalidConfig(
             "weighting.max_weight must be in (0, 1]".to_owned(),
         ));

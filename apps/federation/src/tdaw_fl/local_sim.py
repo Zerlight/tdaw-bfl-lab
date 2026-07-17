@@ -15,10 +15,11 @@ import re
 import time
 import traceback
 import uuid
+from collections.abc import Sized
 from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import torch
@@ -30,7 +31,7 @@ from .attacks import (
     select_malicious_clients,
 )
 from .config import ExperimentConfig
-from .data import DatasetBundle, load_mnist_bundle
+from .data import load_mnist_bundle
 from .events import EventWriter, environment_snapshot, hash_json, write_json
 from .metrics import decision_metrics, l2_distance
 from .model import (
@@ -135,7 +136,9 @@ def _detector_metrics_for_method(
 def _weighted_honest_mean(
     client_ids: list[str], updates: np.ndarray, sample_counts: list[int], malicious: set[str]
 ) -> np.ndarray | None:
-    honest_indices = [index for index, client_id in enumerate(client_ids) if client_id not in malicious]
+    honest_indices = [
+        index for index, client_id in enumerate(client_ids) if client_id not in malicious
+    ]
     if not honest_indices:
         return None
     honest_updates = updates[honest_indices]
@@ -323,7 +326,7 @@ def _run_experiment(config: ExperimentConfig) -> Path:
                     validation_delta = candidate_validation.loss - base_validation.loss
 
                 updates.append(np.ascontiguousarray(submitted_delta, dtype=np.float64))
-                sample_counts.append(len(training_dataset))
+                sample_counts.append(len(cast(Sized, training_dataset)))
                 validation_loss_deltas.append(validation_delta)
                 per_client_training[client_id] = {
                     "local_loss": train_metrics.loss,
@@ -403,18 +406,14 @@ def _run_experiment(config: ExperimentConfig) -> Path:
                         "is_malicious_ground_truth": client_id in active_malicious_clients,
                         "is_configured_malicious_client": client_id in malicious_clients,
                         "attack_type_ground_truth": (
-                            config.attack.kind
-                            if client_id in active_malicious_clients
-                            else "none"
+                            config.attack.kind if client_id in active_malicious_clients else "none"
                         ),
                         "accepted": bool(decision.get("accepted", True)),
                         "reason_codes": list(decision.get("reason_codes", [])),
                         "fingerprint": fingerprints.get(client_id),
                         "component_scores": decision.get("component_scores", {}),
                         "anomaly_score": float(decision.get("anomaly_score", 0.0)),
-                        "anomaly_innovation": float(
-                            decision.get("anomaly_innovation", 0.0)
-                        ),
+                        "anomaly_innovation": float(decision.get("anomaly_innovation", 0.0)),
                         "trust": float(decision.get("trust", 1.0)),
                         "weight": float(decision.get("normalized_weight", 0.0)),
                         "weight_is_defined": bool(decision.get("weight_is_defined", True)),

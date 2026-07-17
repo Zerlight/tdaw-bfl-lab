@@ -1,10 +1,5 @@
 export type ExperimentStatus =
-  | "draft"
-  | "queued"
-  | "running"
-  | "completed"
-  | "failed"
-  | "stopped";
+  "draft" | "queued" | "running" | "completed" | "failed" | "stopped";
 
 export type ExperimentRecord = {
   id: string;

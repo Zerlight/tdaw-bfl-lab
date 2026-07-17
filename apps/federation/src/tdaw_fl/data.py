@@ -62,7 +62,7 @@ def load_mnist_bundle(config: DataConfig, seed: int) -> DatasetBundle:
         clients[client_id] = Subset(train, [int(value) for value in indices])
         histogram = np.bincount(train_targets[indices], minlength=10).astype(int).tolist()
         client_manifest[client_id] = {
-            "sample_count": int(len(indices)),
+            "sample_count": len(indices),
             "label_histogram": histogram,
             "indices_sha256": _hash_indices(indices),
         }
@@ -79,11 +79,11 @@ def load_mnist_bundle(config: DataConfig, seed: int) -> DatasetBundle:
         "seed": seed,
         "partition": config.partition,
         "dirichlet_alpha": config.dirichlet_alpha,
-        "validation_size": int(len(validation_indices)),
+        "validation_size": len(validation_indices),
         "validation_indices_sha256": _hash_indices(validation_indices),
-        "client_pool_size": int(len(client_pool_indices)),
+        "client_pool_size": len(client_pool_indices),
         "client_pool_indices_sha256": _hash_indices(client_pool_indices),
-        "test_size": int(len(test_indices)),
+        "test_size": len(test_indices),
         "test_indices_sha256": _hash_indices(test_indices),
         "clients": client_manifest,
     }

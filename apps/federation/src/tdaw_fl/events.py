@@ -31,7 +31,9 @@ class EventWriter:
     def close(self) -> None:
         self._handle.close()
 
-    def emit(self, event_type: str, round_number: int | None, payload: dict[str, Any]) -> dict[str, Any]:
+    def emit(
+        self, event_type: str, round_number: int | None, payload: dict[str, Any]
+    ) -> dict[str, Any]:
         event = {
             "schema_version": "1.0.0",
             "event_id": str(uuid.uuid4()),
@@ -49,7 +51,9 @@ class EventWriter:
 
 
 def write_json(path: Path, value: Any) -> None:
-    path.write_text(json.dumps(to_jsonable(value), indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    path.write_text(
+        json.dumps(to_jsonable(value), indent=2, sort_keys=True) + "\n", encoding="utf-8"
+    )
 
 
 def hash_json(value: Any) -> str:
@@ -58,17 +62,17 @@ def hash_json(value: Any) -> str:
 
 
 def environment_snapshot() -> dict[str, Any]:
-    packages = {}
+    packages: dict[str, str | None] = {}
     for name in ["flwr", "numpy", "torch", "torchvision", "tdaw-fl"]:
         try:
             packages[name] = importlib.metadata.version(name)
         except importlib.metadata.PackageNotFoundError:
             packages[name] = None
     try:
-        import tdaw_py  # type: ignore[import-not-found]
+        import tdaw_py
 
         rust_extension = tdaw_py.core_version()
-    except Exception as error:  # noqa: BLE001 - doctor metadata must not abort the run
+    except Exception as error:
         rust_extension = f"unavailable: {error}"
     return {
         "python": sys.version,

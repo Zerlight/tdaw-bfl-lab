@@ -2,13 +2,17 @@ use crate::{Result, TdawError};
 
 /// Return the median of finite values.
 pub fn median(values: &[f64]) -> Result<f64> {
-    let mut finite: Vec<f64> = values.iter().copied().filter(|value| value.is_finite()).collect();
+    let mut finite: Vec<f64> = values
+        .iter()
+        .copied()
+        .filter(|value| value.is_finite())
+        .collect();
     if finite.is_empty() {
         return Err(TdawError::NoFiniteValues);
     }
     finite.sort_by(f64::total_cmp);
     let middle = finite.len() / 2;
-    if finite.len() % 2 == 0 {
+    if finite.len().is_multiple_of(2) {
         Ok((finite[middle - 1] + finite[middle]) / 2.0)
     } else {
         Ok(finite[middle])

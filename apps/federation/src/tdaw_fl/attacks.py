@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from typing import Any
+from collections.abc import Sequence, Sized
+from typing import Any, cast
 
 import numpy as np
 from torch.utils.data import Dataset
@@ -57,7 +57,7 @@ class LabelFlipDataset(Dataset[tuple[Any, int]]):
         self.shift = shift % 10
 
     def __len__(self) -> int:
-        return len(self.source)
+        return len(cast(Sized, self.source))
 
     def __getitem__(self, index: int) -> tuple[Any, int]:
         image, target = self.source[index]

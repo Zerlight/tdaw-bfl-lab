@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import time
 from dataclasses import dataclass
+from typing import cast
 
 import numpy as np
 import torch
@@ -26,7 +27,7 @@ class MnistMLP(nn.Module):
         )
 
     def forward(self, inputs: Tensor) -> Tensor:
-        return self.network(inputs)
+        return cast(Tensor, self.network(inputs))
 
 
 @dataclass(frozen=True)
@@ -60,7 +61,9 @@ def model_vector(model: nn.Module) -> np.ndarray:
 def load_model_vector(model: nn.Module, vector: np.ndarray, device: torch.device) -> None:
     expected = sum(parameter.numel() for parameter in model.parameters())
     if vector.ndim != 1 or vector.size != expected:
-        raise ValueError(f"model vector dimension mismatch: expected {expected}, got {vector.shape}")
+        raise ValueError(
+            f"model vector dimension mismatch: expected {expected}, got {vector.shape}"
+        )
     tensor = torch.from_numpy(np.ascontiguousarray(vector)).to(device=device, dtype=torch.float32)
     vector_to_parameters(tensor, model.parameters())
 

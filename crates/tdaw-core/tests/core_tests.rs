@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
 use tdaw_core::{
-    aggregate_weighted, compute_fingerprint, coordinate_median, score_round, trimmed_mean,
-    ClientEvidence, ClientHistory, ClientUpdate, TdawConfig,
+    ClientEvidence, ClientHistory, ClientUpdate, TdawConfig, aggregate_weighted,
+    compute_fingerprint, coordinate_median, score_round, trimmed_mean,
 };
 
 fn evidence(
@@ -43,24 +43,12 @@ fn fingerprint_reports_direction_and_sign() {
 
 #[test]
 fn non_finite_values_are_exposed_for_hard_rejection() {
-    let bad = compute_fingerprint(
-        &[f64::NAN, 1.0],
-        Some(&[1.0, 1.0]),
-        None,
-        None,
-        1.0e-12,
-    )
-    .expect("fingerprint");
+    let bad = compute_fingerprint(&[f64::NAN, 1.0], Some(&[1.0, 1.0]), None, None, 1.0e-12)
+        .expect("fingerprint");
     assert_eq!(bad.finite_ratio, 0.5);
 
-    let good = compute_fingerprint(
-        &[1.0, 1.0],
-        Some(&[1.0, 1.0]),
-        None,
-        None,
-        1.0e-12,
-    )
-    .expect("fingerprint");
+    let good = compute_fingerprint(&[1.0, 1.0], Some(&[1.0, 1.0]), None, None, 1.0e-12)
+        .expect("fingerprint");
     let outcome = score_round(
         &[
             ClientEvidence {
@@ -84,18 +72,38 @@ fn non_finite_values_are_exposed_for_hard_rejection() {
         .find(|decision| decision.client_id == "bad")
         .expect("bad decision");
     assert!(!bad_decision.accepted);
-    assert!(bad_decision
-        .reason_codes
-        .contains(&"non_finite_update".to_owned()));
+    assert!(
+        bad_decision
+            .reason_codes
+            .contains(&"non_finite_update".to_owned())
+    );
 }
 
 #[test]
 fn sign_flip_receives_less_weight_than_honest_updates() {
     let reference = [1.0, 1.0, 1.0, 1.0];
     let items = vec![
-        evidence("honest-a", &[1.0, 1.1, 0.9, 1.0], Some(&reference), None, Some(-0.1)),
-        evidence("honest-b", &[0.9, 1.0, 1.1, 1.0], Some(&reference), None, Some(-0.1)),
-        evidence("attacker", &[-5.0, -5.0, -5.0, -5.0], Some(&reference), None, Some(1.0)),
+        evidence(
+            "honest-a",
+            &[1.0, 1.1, 0.9, 1.0],
+            Some(&reference),
+            None,
+            Some(-0.1),
+        ),
+        evidence(
+            "honest-b",
+            &[0.9, 1.0, 1.1, 1.0],
+            Some(&reference),
+            None,
+            Some(-0.1),
+        ),
+        evidence(
+            "attacker",
+            &[-5.0, -5.0, -5.0, -5.0],
+            Some(&reference),
+            None,
+            Some(1.0),
+        ),
     ];
     let histories = BTreeMap::from([
         (
@@ -140,8 +148,20 @@ fn sign_flip_receives_less_weight_than_honest_updates() {
 fn temporal_deterioration_reduces_trust() {
     let reference = [1.0, 1.0, 1.0];
     let first = vec![
-        evidence("target", &[1.0, 1.0, 1.0], Some(&reference), None, Some(-0.05)),
-        evidence("peer", &[1.1, 0.9, 1.0], Some(&reference), None, Some(-0.05)),
+        evidence(
+            "target",
+            &[1.0, 1.0, 1.0],
+            Some(&reference),
+            None,
+            Some(-0.05),
+        ),
+        evidence(
+            "peer",
+            &[1.1, 0.9, 1.0],
+            Some(&reference),
+            None,
+            Some(-0.05),
+        ),
     ];
     let first_outcome =
         score_round(&first, &BTreeMap::new(), &TdawConfig::default()).expect("first round");
@@ -186,10 +206,22 @@ fn temporal_deterioration_reduces_trust() {
 #[test]
 fn weighted_aggregate_clips_extreme_update() {
     let updates = vec![
-        ClientUpdate { client_id: "a".to_owned(), values: vec![1.0, 1.0] },
-        ClientUpdate { client_id: "b".to_owned(), values: vec![1.1, 0.9] },
-        ClientUpdate { client_id: "c".to_owned(), values: vec![0.9, 1.1] },
-        ClientUpdate { client_id: "extreme".to_owned(), values: vec![100.0, 100.0] },
+        ClientUpdate {
+            client_id: "a".to_owned(),
+            values: vec![1.0, 1.0],
+        },
+        ClientUpdate {
+            client_id: "b".to_owned(),
+            values: vec![1.1, 0.9],
+        },
+        ClientUpdate {
+            client_id: "c".to_owned(),
+            values: vec![0.9, 1.1],
+        },
+        ClientUpdate {
+            client_id: "extreme".to_owned(),
+            values: vec![100.0, 100.0],
+        },
     ];
     let decisions = ["a", "b", "c", "extreme"]
         .into_iter()
@@ -214,12 +246,33 @@ fn weighted_aggregate_clips_extreme_update() {
 #[test]
 fn robust_coordinate_baselines_remove_extremes() {
     let updates = vec![
-        ClientUpdate { client_id: "a".into(), values: vec![1.0, 10.0] },
-        ClientUpdate { client_id: "b".into(), values: vec![2.0, 11.0] },
-        ClientUpdate { client_id: "c".into(), values: vec![3.0, 12.0] },
-        ClientUpdate { client_id: "d".into(), values: vec![100.0, -100.0] },
-        ClientUpdate { client_id: "e".into(), values: vec![4.0, 13.0] },
+        ClientUpdate {
+            client_id: "a".into(),
+            values: vec![1.0, 10.0],
+        },
+        ClientUpdate {
+            client_id: "b".into(),
+            values: vec![2.0, 11.0],
+        },
+        ClientUpdate {
+            client_id: "c".into(),
+            values: vec![3.0, 12.0],
+        },
+        ClientUpdate {
+            client_id: "d".into(),
+            values: vec![100.0, -100.0],
+        },
+        ClientUpdate {
+            client_id: "e".into(),
+            values: vec![4.0, 13.0],
+        },
     ];
-    assert_eq!(coordinate_median(&updates).expect("median"), vec![3.0, 11.0]);
-    assert_eq!(trimmed_mean(&updates, 0.2).expect("trimmed"), vec![3.0, 11.0]);
+    assert_eq!(
+        coordinate_median(&updates).expect("median"),
+        vec![3.0, 11.0]
+    );
+    assert_eq!(
+        trimmed_mean(&updates, 0.2).expect("trimmed"),
+        vec![3.0, 11.0]
+    );
 }

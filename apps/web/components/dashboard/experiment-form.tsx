@@ -42,7 +42,9 @@ export function ExperimentForm({
         <div className="header-row">
           <div>
             <h2 className="card-title">Experiment configuration</h2>
-            <div className="muted">Create a reproducible config; API process execution is P1.</div>
+            <div className="muted">
+              Create a reproducible config; API process execution is P1.
+            </div>
           </div>
           <Save size={18} aria-hidden="true" />
         </div>
@@ -56,12 +58,18 @@ export function ExperimentForm({
               className="input"
               {...register("name", { required: "A run name is required" })}
             />
-            {errors.name ? <span className="error">{errors.name.message}</span> : null}
+            {errors.name ? (
+              <span className="error">{errors.name.message}</span>
+            ) : null}
           </div>
 
           <div className="field">
             <label htmlFor="aggregation">Aggregator</label>
-            <select id="aggregation" className="input" {...register("aggregation")}>
+            <select
+              id="aggregation"
+              className="input"
+              {...register("aggregation")}
+            >
               <option value="tdaw">TDAW</option>
               <option value="fedavg">FedAvg</option>
               <option value="coordinate_median">Coordinate median</option>
@@ -79,8 +87,22 @@ export function ExperimentForm({
             </select>
           </div>
 
-          <NumberField label="Clients" name="clients" register={register} min={2} max={50} step={1} />
-          <NumberField label="Rounds" name="rounds" register={register} min={1} max={200} step={1} />
+          <NumberField
+            label="Clients"
+            name="clients"
+            register={register}
+            min={2}
+            max={50}
+            step={1}
+          />
+          <NumberField
+            label="Rounds"
+            name="rounds"
+            register={register}
+            min={1}
+            max={200}
+            step={1}
+          />
           <NumberField
             label="Malicious fraction"
             name="maliciousFraction"
@@ -97,14 +119,25 @@ export function ExperimentForm({
             </select>
           </div>
           <NumberField
-            label={partition === "dirichlet" ? "Dirichlet alpha" : "Dirichlet alpha (stored)"}
+            label={
+              partition === "dirichlet"
+                ? "Dirichlet alpha"
+                : "Dirichlet alpha (stored)"
+            }
             name="dirichletAlpha"
             register={register}
             min={0.05}
             max={10}
             step={0.05}
           />
-          <NumberField label="History rho" name="rho" register={register} min={0} max={1} step={0.05} />
+          <NumberField
+            label="History rho"
+            name="rho"
+            register={register}
+            min={0}
+            max={1}
+            step={0.05}
+          />
           <NumberField
             label="Worsening penalty"
             name="worseningPenalty"

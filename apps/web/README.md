@@ -11,13 +11,14 @@ A Next.js dashboard scaffold for configuring and observing workshop experiments.
 
 ## coss UI
 
-Run `mise run coss-init` after installing dependencies. The repository intentionally starts with very small temporary UI primitives so the coss registry generator can be run in the actual development environment and its generated diff can be reviewed rather than guessed. Replace primitives incrementally; do not mix multiple component systems.
+The coss registry is initialized and its generated source components are committed under `components/ui`. Run `mise run coss-init` only when intentionally regenerating them, then review the source and license diff before committing. Do not mix multiple component systems.
 
 ## Commands
 
 ```bash
-pnpm --dir apps/web install
-pnpm --dir apps/web dev
-pnpm --dir apps/web lint
-pnpm --dir apps/web typecheck
+mise run bootstrap
+mise run web
+mise exec -- pnpm --dir apps/web lint
+mise exec -- pnpm --dir apps/web typecheck
+mise exec -- pnpm --dir apps/web build
 ```

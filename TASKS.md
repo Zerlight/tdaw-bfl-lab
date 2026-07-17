@@ -4,7 +4,7 @@ Status markers: `[ ]` not started, `[-]` in progress, `[x]` complete.
 
 ## P0 — establish the scientific vertical slice
 
-- [ ] Run `mise run bootstrap` on the target development machine and commit generated lockfiles (`uv.lock`, `pnpm-lock.yaml`, `Cargo.lock`).
+- [x] Run `mise run bootstrap` on the target development machine and commit generated lockfiles (`uv.lock`, `pnpm-lock.yaml`, `Cargo.lock`).
 - [ ] Run and fix `cargo test -p tdaw-core`; add missing deterministic edge-case tests.
 - [-] Verify and fix the implemented local MNIST simulator in `apps/federation/src/tdaw_fl/local_sim.py` under the pinned toolchain.
 - [x] Make the PyO3 bridge the default path for `aggregation.method = "tdaw"`; fail clearly if it is unavailable.
@@ -35,7 +35,7 @@ Status markers: `[ ]` not started, `[-]` in progress, `[x]` complete.
 - [ ] Persist experiment configs, lifecycle, event file path, summary, and process exit status.
 - [ ] Spawn and stop simulator/Flower processes safely without shell interpolation.
 - [ ] Parse JSONL incrementally and expose paginated metrics/client-decision endpoints.
-- [ ] Initialize coss UI with `mise run coss-init`, review the generated component/license diff, and replace temporary primitives.
+- [x] Initialize coss UI, review the generated component/license diff, and replace temporary primitives.
 - [ ] Connect the dashboard to the API with SWR polling.
 - [ ] Implement experiment form, status cards, accuracy/loss charts, timing charts, digit samples, and TanStack client table.
 - [ ] Add a two-run comparison screen.

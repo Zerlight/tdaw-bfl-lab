@@ -62,4 +62,8 @@ def test_local_fedavg_run_writes_events_and_summary(tmp_path: Path, monkeypatch)
     assert events[0]["event_type"] == "run_started"
     assert events[-1]["event_type"] == "run_completed"
     assert sum(event["event_type"] == "client_decision" for event in events) == 4
-    assert not any("aggregate" in event["payload"] for event in events if event["event_type"] == "client_decision")
+    assert not any(
+        "aggregate" in event["payload"]
+        for event in events
+        if event["event_type"] == "client_decision"
+    )

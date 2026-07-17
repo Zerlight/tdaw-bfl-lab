@@ -11,38 +11,45 @@ pnpm = "11.13.1"
 TDAW_REPO_ROOT = "{{config_root}}"
 TDAW_DATA_DIR = "{{config_root}}/.data"
 TDAW_API_ADDR = "127.0.0.1:8787"
-_.python.venv = { path = ".venv", create = true }
 
 [tasks.bootstrap]
 description = "Install Python and web dependencies, then build the Rust Python extension"
 run = [
   "mkdir -p .data/runs",
-  "uv sync --project apps/federation --all-groups",
-  "uv run --project apps/federation maturin develop --manifest-path crates/tdaw-py/Cargo.toml",
-  "pnpm --dir apps/web install",
+  "uv sync --project apps/federation --all-groups --locked",
+  "uv run --project apps/federation --locked maturin develop --locked --manifest-path crates/tdaw-py/Cargo.toml",
+  "pnpm --dir apps/web install --frozen-lockfile",
 ]
 
 [tasks.doctor]
 description = "Check local tools, imports, repository contracts, and configuration files"
 run = [
   "python scripts/validate_pack.py",
-  "uv run --project apps/federation tdaw-doctor",
+  "uv run --project apps/federation --locked tdaw-doctor",
 ]
 
 [tasks.fmt]
 description = "Format Rust, Python, and web source"
 run = [
   "cargo fmt --all",
-  "uv run --project apps/federation ruff format .",
+  "uv run --project apps/federation --locked ruff format .",
   "pnpm --dir apps/web exec prettier --write .",
+]
+
+[tasks.fmt-check]
+description = "Check Rust, Python, and web source formatting"
+run = [
+  "cargo fmt --all -- --check",
+  "uv run --project apps/federation --locked ruff format --check .",
+  "pnpm --dir apps/web exec prettier --check .",
 ]
 
 [tasks.lint]
 description = "Run static analysis"
 run = [
-  "cargo clippy --workspace --all-targets -- -D warnings",
-  "uv run --project apps/federation ruff check .",
-  "uv run --project apps/federation mypy src",
+  "cargo clippy --workspace --all-targets --locked -- -D warnings",
+  "uv run --project apps/federation --locked ruff check .",
+  "uv run --project apps/federation --locked mypy --config-file apps/federation/pyproject.toml apps/federation/src",
   "pnpm --dir apps/web lint",
   "pnpm --dir apps/web typecheck",
 ]
@@ -50,21 +57,34 @@ run = [
 [tasks.test]
 description = "Run Rust and Python tests"
 run = [
-  "cargo test --workspace",
-  "uv run --project apps/federation pytest",
+  "cargo test --workspace --locked",
+  "uv run --project apps/federation --locked pytest -c apps/federation/pyproject.toml apps/federation/tests",
+]
+
+[tasks.build]
+description = "Build native Rust targets and production web application"
+run = [
+  "cargo build -p tdaw-core -p control-api --locked",
+  "pnpm --dir apps/web build",
 ]
 
 [tasks.check]
-description = "Run repository validation, linting, and tests"
-depends = ["doctor", "lint", "test"]
+description = "Run repository validation, formatting, linting, tests, and builds"
+run = [
+  { task = "doctor" },
+  { task = "fmt-check" },
+  { task = "lint" },
+  { task = "test" },
+  { task = "build" },
+]
 
 [tasks.run-smoke]
 description = "Run a short local MNIST experiment in research-visible mode"
-run = "uv run --project apps/federation tdaw-local --config configs/smoke.toml"
+run = "uv run --project apps/federation --locked tdaw-local --config configs/smoke.toml"
 
 [tasks.api]
 description = "Start the Rust experiment control API"
-run = "cargo run -p control-api"
+run = "cargo run --locked -p control-api"
 
 [tasks.web]
 description = "Start the Next.js dashboard"
@@ -80,7 +100,7 @@ printf '%s\n' \
 '''
 
 [tasks.coss-init]
-description = "Initialize coss UI in the Next.js app; review the generated diff before committing"
+description = "Regenerate coss UI sources; review the generated diff before committing"
 dir = "apps/web"
 interactive = true
 run = "pnpm dlx shadcn@latest init @coss/style"

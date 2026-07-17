@@ -6,9 +6,9 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use serde::Serialize;
 use tdaw_core::{
+    AggregationResult, ClientEvidence, ClientHistory, ClientUpdate, Fingerprint, TdawConfig,
     aggregate_weighted, compute_fingerprint, coordinate_median as core_coordinate_median,
-    score_round, trimmed_mean as core_trimmed_mean, AggregationResult, ClientEvidence,
-    ClientHistory, ClientUpdate, Fingerprint, TdawConfig,
+    score_round, trimmed_mean as core_trimmed_mean,
 };
 
 #[derive(Serialize)]
@@ -85,14 +85,15 @@ fn decide_and_aggregate<'py>(
         .outer_iter()
         .map(|row| row.iter().copied().collect())
         .collect();
-    let reference_vector = reference.map(|array| array.as_array().iter().copied().collect::<Vec<_>>());
-    if let Some(reference_vector) = &reference_vector {
-        if reference_vector.len() != parameter_count {
-            return Err(PyValueError::new_err(format!(
-                "reference dimension mismatch: expected {parameter_count}, got {}",
-                reference_vector.len()
-            )));
-        }
+    let reference_vector =
+        reference.map(|array| array.as_array().iter().copied().collect::<Vec<_>>());
+    if let Some(reference_vector) = &reference_vector
+        && reference_vector.len() != parameter_count
+    {
+        return Err(PyValueError::new_err(format!(
+            "reference dimension mismatch: expected {parameter_count}, got {}",
+            reference_vector.len()
+        )));
     }
     let input_copy_us = copy_started.elapsed().as_micros();
 
@@ -156,8 +157,9 @@ fn decide_and_aggregate<'py>(
             aggregation_us,
         },
     };
-    let payload_json = serde_json::to_string(&payload)
-        .map_err(|error| PyValueError::new_err(format!("failed to serialize bridge payload: {error}")))?;
+    let payload_json = serde_json::to_string(&payload).map_err(|error| {
+        PyValueError::new_err(format!("failed to serialize bridge payload: {error}"))
+    })?;
     Ok((payload_json, aggregate_array))
 }
 
@@ -212,13 +214,13 @@ fn validate_parallel_lengths(
             sample_counts.len()
         )));
     }
-    if let Some(values) = validation_loss_deltas {
-        if values.len() != client_count {
-            return Err(PyValueError::new_err(format!(
-                "validation_loss_deltas length mismatch: expected {client_count}, got {}",
-                values.len()
-            )));
-        }
+    if let Some(values) = validation_loss_deltas
+        && values.len() != client_count
+    {
+        return Err(PyValueError::new_err(format!(
+            "validation_loss_deltas length mismatch: expected {client_count}, got {}",
+            values.len()
+        )));
     }
     Ok(())
 }
@@ -229,9 +231,8 @@ where
 {
     match value {
         None | Some("") => Ok(T::default()),
-        Some(value) => serde_json::from_str(value).map_err(|error| {
-            PyValueError::new_err(format!("invalid {field_name}: {error}"))
-        }),
+        Some(value) => serde_json::from_str(value)
+            .map_err(|error| PyValueError::new_err(format!("invalid {field_name}: {error}"))),
     }
 }
 

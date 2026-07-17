@@ -5,19 +5,31 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 export function DigitSamples({
   samples,
 }: {
-  samples: Array<{ id: string; label: number; clientId: string; pixels: number[] }>;
+  samples: Array<{
+    id: string;
+    label: number;
+    clientId: string;
+    pixels: number[];
+  }>;
 }) {
   return (
     <Card>
       <CardHeader>
         <h2 className="card-title">MNIST sample inspection</h2>
-        <div className="muted">Demo pixels only; the real endpoint should return a tiny approved sample.</div>
+        <div className="muted">
+          Demo pixels only; the real endpoint should return a tiny approved
+          sample.
+        </div>
       </CardHeader>
       <CardContent>
         <div className="digit-row">
           {samples.map((sample) => (
             <div className="digit-card" key={sample.id}>
-              <div className="digit-canvas" role="img" aria-label={`Digit ${sample.label}`}>
+              <div
+                className="digit-canvas"
+                role="img"
+                aria-label={`Digit ${sample.label}`}
+              >
                 {sample.pixels.map((pixel, index) => (
                   <span
                     className="digit-pixel"
@@ -28,7 +40,8 @@ export function DigitSamples({
                 ))}
               </div>
               <div>
-                <strong>{sample.label}</strong> · <span className="muted">{sample.clientId}</span>
+                <strong>{sample.label}</strong> ·{" "}
+                <span className="muted">{sample.clientId}</span>
               </div>
             </div>
           ))}

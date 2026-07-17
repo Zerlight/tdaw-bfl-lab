@@ -13,7 +13,11 @@ export function MetricsChart({ metrics }: { metrics: MetricPoint[] }) {
     tooltip: { trigger: "axis" },
     legend: { data: ["Accuracy", "Loss", "Malicious weight"] },
     grid: { left: 45, right: 24, bottom: 42, top: 42 },
-    xAxis: { type: "category", name: "Round", data: metrics.map((point) => point.round) },
+    xAxis: {
+      type: "category",
+      name: "Round",
+      data: metrics.map((point) => point.round),
+    },
     yAxis: { type: "value", min: 0 },
     series: [
       {
@@ -32,7 +36,9 @@ export function MetricsChart({ metrics }: { metrics: MetricPoint[] }) {
         name: "Malicious weight",
         type: "line",
         smooth: true,
-        data: metrics.map((point) => Number(point.maliciousWeightMass.toFixed(4))),
+        data: metrics.map((point) =>
+          Number(point.maliciousWeightMass.toFixed(4)),
+        ),
       },
     ],
   };
@@ -43,7 +49,12 @@ export function MetricsChart({ metrics }: { metrics: MetricPoint[] }) {
         <h2 className="card-title">Model and robustness metrics</h2>
       </CardHeader>
       <CardContent>
-        <ReactECharts option={option} style={{ height: 330 }} notMerge lazyUpdate />
+        <ReactECharts
+          option={option}
+          style={{ height: 330 }}
+          notMerge
+          lazyUpdate
+        />
       </CardContent>
     </Card>
   );

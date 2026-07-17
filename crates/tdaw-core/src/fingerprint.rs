@@ -14,13 +14,13 @@ pub fn compute_fingerprint(
     if update.is_empty() {
         return Err(TdawError::EmptyUpdate);
     }
-    if let Some(reference) = reference {
-        if reference.len() != update.len() {
-            return Err(TdawError::DimensionMismatch {
-                expected: update.len(),
-                actual: reference.len(),
-            });
-        }
+    if let Some(reference) = reference
+        && reference.len() != update.len()
+    {
+        return Err(TdawError::DimensionMismatch {
+            expected: update.len(),
+            actual: reference.len(),
+        });
     }
 
     let safe_epsilon = epsilon.max(1.0e-15);
@@ -60,11 +60,16 @@ pub fn compute_fingerprint(
         finite_ratio,
     };
 
-    fingerprint.temporal_distance = previous.map(|previous| temporal_distance(&fingerprint, previous, safe_epsilon));
+    fingerprint.temporal_distance =
+        previous.map(|previous| temporal_distance(&fingerprint, previous, safe_epsilon));
     Ok(fingerprint)
 }
 
-fn direction_features(update: &[f64], reference: &[f64], epsilon: f64) -> (Option<f64>, Option<f64>) {
+fn direction_features(
+    update: &[f64],
+    reference: &[f64],
+    epsilon: f64,
+) -> (Option<f64>, Option<f64>) {
     let mut dot = 0.0;
     let mut update_squared = 0.0;
     let mut reference_squared = 0.0;
@@ -107,15 +112,14 @@ fn temporal_distance(current: &Fingerprint, previous: &Fingerprint, epsilon: f64
         (current.log_l2_norm - previous.log_l2_norm).abs(),
         relative(current.mean_abs, previous.mean_abs),
         relative(current.max_abs, previous.max_abs),
-        (current.cosine_to_reference.unwrap_or(0.0)
-            - previous.cosine_to_reference.unwrap_or(0.0))
-        .abs(),
+        (current.cosine_to_reference.unwrap_or(0.0) - previous.cosine_to_reference.unwrap_or(0.0))
+            .abs(),
         (current.sign_agreement.unwrap_or(0.0) - previous.sign_agreement.unwrap_or(0.0)).abs(),
         (current.validation_loss_delta.unwrap_or(0.0)
             - previous.validation_loss_delta.unwrap_or(0.0))
         .abs(),
     ];
-    let mean_square = components.iter().map(|value| value * value).sum::<f64>()
-        / components.len() as f64;
+    let mean_square =
+        components.iter().map(|value| value * value).sum::<f64>() / components.len() as f64;
     mean_square.sqrt()
 }

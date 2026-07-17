@@ -12,7 +12,11 @@ export function TimingChart({ metrics }: { metrics: MetricPoint[] }) {
     animation: false,
     tooltip: { trigger: "axis" },
     grid: { left: 55, right: 20, bottom: 42, top: 24 },
-    xAxis: { type: "category", name: "Round", data: metrics.map((point) => point.round) },
+    xAxis: {
+      type: "category",
+      name: "Round",
+      data: metrics.map((point) => point.round),
+    },
     yAxis: { type: "value", name: "ms" },
     series: [
       {
@@ -29,7 +33,12 @@ export function TimingChart({ metrics }: { metrics: MetricPoint[] }) {
         <h2 className="card-title">Algorithm timing</h2>
       </CardHeader>
       <CardContent>
-        <ReactECharts option={option} style={{ height: 330 }} notMerge lazyUpdate />
+        <ReactECharts
+          option={option}
+          style={{ height: 330 }}
+          notMerge
+          lazyUpdate
+        />
       </CardContent>
     </Card>
   );
