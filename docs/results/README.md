@@ -10,3 +10,8 @@ Every result note must identify:
 - aggregation/attack/partition conditions;
 - model utility, robustness, and timing metrics;
 - limitations and unexpected behavior.
+
+Verified notes:
+
+- `smoke.md`: five-round vertical-slice smoke result.
+- `p1-experiment-coverage.md`: matched TDAW ablations and the paired malicious-fraction/non-IID sweep.
