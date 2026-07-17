@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/tdaw-bfl/experiment.schema.json",
+  "title": "TDAW-BFL experiment configuration",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["run", "model", "data", "training", "aggregation", "attack", "execution"],
+  "properties": {
+    "run": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "seed", "output_dir"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "seed": { "type": "integer", "minimum": 0 },
+        "output_dir": { "type": "string", "minLength": 1 }
+      }
+    },
+    "model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "hidden_dim"],
+      "properties": {
+        "kind": { "const": "mlp_mnist" },
+        "hidden_dim": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "data": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "root",
+        "num_clients",
+        "partition",
+        "dirichlet_alpha",
+        "validation_size",
+        "min_client_samples"
+      ],
+      "properties": {
+        "root": { "type": "string", "minLength": 1 },
+        "num_clients": { "type": "integer", "minimum": 2 },
+        "partition": { "enum": ["iid", "dirichlet"] },
+        "dirichlet_alpha": { "type": "number", "exclusiveMinimum": 0 },
+        "validation_size": { "type": "integer", "minimum": 1 },
+        "train_subset_size": { "type": ["integer", "null"], "minimum": 1 },
+        "test_subset_size": { "type": ["integer", "null"], "minimum": 1 },
+        "min_client_samples": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "training": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rounds", "client_fraction", "local_epochs", "batch_size", "learning_rate"],
+      "properties": {
+        "rounds": { "type": "integer", "minimum": 1 },
+        "client_fraction": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+        "local_epochs": { "type": "integer", "minimum": 1 },
+        "batch_size": { "type": "integer", "minimum": 1 },
+        "learning_rate": { "type": "number", "exclusiveMinimum": 0 }
+      }
+    },
+    "aggregation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["method", "trim_fraction", "server_validation"],
+      "properties": {
+        "method": { "enum": ["fedavg", "coordinate_median", "trimmed_mean", "tdaw"] },
+        "trim_fraction": { "type": "number", "minimum": 0, "exclusiveMaximum": 0.5 },
+        "server_validation": { "type": "boolean" },
+        "tdaw": {
+          "type": "object",
+          "description": "Partial Rust TDAW configuration; omitted fields use versioned Rust defaults.",
+          "additionalProperties": true
+        }
+      }
+    },
+    "attack": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "fraction",
+        "scale",
+        "gaussian_std",
+        "label_shift",
+        "start_round",
+        "period",
+        "active_rounds"
+      ],
+      "properties": {
+        "kind": { "enum": ["none", "sign_flip", "scaling", "gaussian", "label_flip"] },
+        "fraction": { "type": "number", "minimum": 0, "exclusiveMaximum": 1 },
+        "scale": { "type": "number" },
+        "gaussian_std": { "type": "number", "minimum": 0 },
+        "label_shift": { "type": "integer" },
+        "start_round": { "type": "integer", "minimum": 1 },
+        "period": { "type": "integer", "minimum": 1 },
+        "active_rounds": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "execution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "device", "allow_python_fallback", "emit_stdout_events"],
+      "properties": {
+        "mode": { "enum": ["local-research", "flower-visible", "flower-secaggplus"] },
+        "device": { "type": "string", "minLength": 1 },
+        "allow_python_fallback": { "type": "boolean" },
+        "emit_stdout_events": { "type": "boolean" }
+      }
+    }
+  }
+}

@@ -1,0 +1,575 @@
+{
+  "schema_version": "1.0",
+  "pack_name": "tdaw-bfl-codex-startup-pack",
+  "generated_at_utc": "2026-07-17T09:30:38.594930+00:00",
+  "project": "Temporal-Difference Adaptive Weighting with Update Fingerprints for Byzantine-Robust Collaborative Learning",
+  "workshop_context": "NUS summer workshop; workshop-scale, MNIST-first prototype",
+  "default_mode": "local-research (server-visible individual model deltas)",
+  "entrypoint": "CODEX_START_HERE.md",
+  "validation": {
+    "structural_validation": "passed",
+    "python_tests": "12 passed",
+    "typescript_syntax_parse": "16 TypeScript/TSX files passed",
+    "rust_build": "not run in artifact environment (Cargo unavailable)",
+    "next_full_build": "not run in artifact environment (pnpm dependencies unavailable)",
+    "mnist_smoke": "not run in artifact environment (requires bootstrap and dataset download)"
+  },
+  "file_count_excluding_manifest": 111,
+  "files": [
+    {
+      "path": ".editorconfig",
+      "bytes": 244,
+      "sha256": "903b07a9f4c323f4dfb7d62fde7b4cb90f4bbc92f5d1393c15a7eceb43121075"
+    },
+    {
+      "path": ".env.example",
+      "bytes": 156,
+      "sha256": "d128796dd9b4eb99cc4adb5aea8e44f5a6356c1d6d8159f619002b11015463de"
+    },
+    {
+      "path": ".github/workflows/ci.yml",
+      "bytes": 404,
+      "sha256": "e4835c5f6a90130200ceae03a627cf9c131d4edaf69eb6e3017d3376dfad3c3b"
+    },
+    {
+      "path": ".gitignore",
+      "bytes": 321,
+      "sha256": "3cf72449d2d564a6bae77eb6eb87265150cbe34ca29528ffacce9bd59539bd65"
+    },
+    {
+      "path": "AGENTS.md",
+      "bytes": 4388,
+      "sha256": "e042544a27d5d32d3076ba86bc1e67287e00636c7ea79bc91b2d367bdb527686"
+    },
+    {
+      "path": "CODEX_START_HERE.md",
+      "bytes": 4593,
+      "sha256": "ae8456b3787c0beb9f4c8187db46eb1b8d045849f451657cf1bf5913becde12c"
+    },
+    {
+      "path": "Cargo.toml",
+      "bytes": 738,
+      "sha256": "7ec16d37648d25680a645eac27c0f1f2afb32409c81ff088205954292b60b045"
+    },
+    {
+      "path": "DECISIONS.md",
+      "bytes": 977,
+      "sha256": "21e2bdf6584cb8957a577d2b8eb687318e18c5c98ab092dcfbe56eb9114bd5a2"
+    },
+    {
+      "path": "LICENSE-NOTICE.md",
+      "bytes": 455,
+      "sha256": "4723f4b7ce4ffac36eadb4d40213a538a8a3ae181f325bc5c42da66a2ff03e62"
+    },
+    {
+      "path": "PACK_STATUS.md",
+      "bytes": 2175,
+      "sha256": "711ce3e60302818b1ad422a1a00640d15351e2183abf415abd0edc98980fdb17"
+    },
+    {
+      "path": "README.md",
+      "bytes": 3663,
+      "sha256": "fc7c6a235498669ae5044a2924a380d68bf80e719ffa869b9529c31ebef71e0d"
+    },
+    {
+      "path": "SECURITY.md",
+      "bytes": 541,
+      "sha256": "e7ba72ca6d15b39a443ed3229010888c3e8ee66d66118d232f9637b55c6e06ee"
+    },
+    {
+      "path": "TASKS.md",
+      "bytes": 3759,
+      "sha256": "cce30ddecdbe1fcf328b34b9ffe05a4d5b95615cbb90afcdafca2ed55666d2f0"
+    },
+    {
+      "path": "apps/federation/AGENTS.md",
+      "bytes": 1131,
+      "sha256": "4cdd4ac9293bb82416f21f9724a86ffd1962230f6400e4ed8e8611913fad76b8"
+    },
+    {
+      "path": "apps/federation/README.md",
+      "bytes": 593,
+      "sha256": "3ef27c8c0b26f84cc2bd982145fea0a83f492f14e10b2472a15ea6e6332516e0"
+    },
+    {
+      "path": "apps/federation/pyproject.toml",
+      "bytes": 1004,
+      "sha256": "babe081acc48e520656a7d482ada1d3fb15de50525f7df8e9fe1e46b02ca9ea0"
+    },
+    {
+      "path": "apps/federation/src/tdaw_fl/__init__.py",
+      "bytes": 95,
+      "sha256": "f5bd61d04473ae8aa71db99d55dab6488174a39ddef236bdb3c3b02afb113486"
+    },
+    {
+      "path": "apps/federation/src/tdaw_fl/attacks.py",
+      "bytes": 2146,
+      "sha256": "c27cd72a3f6a386727bc4f4f82d194595b1ea6857f1934c99941b3112a16d16a"
+    },
+    {
+      "path": "apps/federation/src/tdaw_fl/config.py",
+      "bytes": 6169,
+      "sha256": "fae28f686ca8dfa9a7ede8771b3ae297dd17c3ab2831edff89fb4b854e5e216b"
+    },
+    {
+      "path": "apps/federation/src/tdaw_fl/data.py",
+      "bytes": 6444,
+      "sha256": "6f3b0f0a5dce09d17e0cd8acadf9a39698b85337e7acecdf6741dc2820ba0fa7"
+    },
+    {
+      "path": "apps/federation/src/tdaw_fl/doctor.py",
+      "bytes": 2945,
+      "sha256": "9423473881c23d013e6ee6ff75dbf5147ee3951a678f601d883feae83d4cf28c"
+    },
+    {
+      "path": "apps/federation/src/tdaw_fl/events.py",
+      "bytes": 3311,
+      "sha256": "b44ec3a46c9ead8ea31ecdd85db938875b56f76d1880ff08de89dae53c63ea97"
+    },
+    {
+      "path": "apps/federation/src/tdaw_fl/flower/README.md",
+      "bytes": 916,
+      "sha256": "0b83f78dcf1e10c9d919dae555847ccd055bc1f52b3cea4fa6d4e6a8dec1beb3"
+    },
+    {
+      "path": "apps/federation/src/tdaw_fl/flower/__init__.py",
+      "bytes": 109,
+      "sha256": "0d5af55e4f9d10c2cf1397b239567c952dd8d1e095aa6ecf7d5db036a0e7affa"
+    },
+    {
+      "path": "apps/federation/src/tdaw_fl/flower/client_app.py",
+      "bytes": 438,
+      "sha256": "9e45475625ed45a4d672de9321e0ffc3f34ac9b3d3e08d29fd928af67e33e212"
+    },
+    {
+      "path": "apps/federation/src/tdaw_fl/flower/secaggplus.py",
+      "bytes": 415,
+      "sha256": "f70bfcad8803e50273060e003e41e66488136a2afdd1962bd3e5e3a05cd5ea74"
+    },
+    {
+      "path": "apps/federation/src/tdaw_fl/flower/server_app.py",
+      "bytes": 287,
+      "sha256": "7536bff479774d211c99281e1e178fe6a1c1ec2ebca4db3cff72930e1cf60c63"
+    },
+    {
+      "path": "apps/federation/src/tdaw_fl/flower/strategy.py",
+      "bytes": 508,
+      "sha256": "44c6eeb1a0df210a35f733b6c9f36e11839c41e8e88d595a250fd7e3cee08973"
+    },
+    {
+      "path": "apps/federation/src/tdaw_fl/local_sim.py",
+      "bytes": 23847,
+      "sha256": "39158cf4f344eb3cf66b75a9dbfd16bd2662d36bc53ed1e346c7efdd563a3cc1"
+    },
+    {
+      "path": "apps/federation/src/tdaw_fl/metrics.py",
+      "bytes": 2046,
+      "sha256": "aef47dd28a26479ee66809f9769baf32dca1c0bf9d805c75c5877ccd88a3a34f"
+    },
+    {
+      "path": "apps/federation/src/tdaw_fl/model.py",
+      "bytes": 4851,
+      "sha256": "1416b0d3d8f0d92202d7047fda112e5495a80fd59cb8933c32f49ec4aebbc95c"
+    },
+    {
+      "path": "apps/federation/src/tdaw_fl/rust_backend.py",
+      "bytes": 4913,
+      "sha256": "bfbb9667171e2709a76eed9dec6212eb0c65989195ab1d6ce4e7ac1ce35e7045"
+    },
+    {
+      "path": "apps/federation/tests/test_attacks.py",
+      "bytes": 1089,
+      "sha256": "43a286d75d945fb0f3d1fb471d9fa0176e1cdfef64ced1619bad12fb1f278e55"
+    },
+    {
+      "path": "apps/federation/tests/test_config.py",
+      "bytes": 957,
+      "sha256": "f480769335ce24bccee1c740eb95b95f0cf590603d6501548511b9cb3b15cb3f"
+    },
+    {
+      "path": "apps/federation/tests/test_local_sim.py",
+      "bytes": 2473,
+      "sha256": "57acd4758c1667fe725df9e754d0bcbbac5429f30b8f364cb75016924b74116f"
+    },
+    {
+      "path": "apps/federation/tests/test_metrics.py",
+      "bytes": 511,
+      "sha256": "7d70490b56dabb741148ddb579905aee0ab34fd576d4e181a299a4e13d32ad45"
+    },
+    {
+      "path": "apps/federation/tests/test_model.py",
+      "bytes": 1098,
+      "sha256": "f131bdb6588613ec928c2f4e23384293bff6e182e5ca995a81fa120d5ee1aea2"
+    },
+    {
+      "path": "apps/federation/tests/test_partitions.py",
+      "bytes": 1519,
+      "sha256": "50e680e42d5a0464c8dc5934516cc4ae4d8d607641ad16dde69639de6445835b"
+    },
+    {
+      "path": "apps/web/.env.example",
+      "bytes": 48,
+      "sha256": "f1c68fd5a93c85ac69195e768a9440f24733556e57f70a15f369a47518f5b8b9"
+    },
+    {
+      "path": "apps/web/AGENTS.md",
+      "bytes": 769,
+      "sha256": "7aaae72f447fe09e0614bf78fe2100ab2e6e729b3078991a76992079e1a45cc8"
+    },
+    {
+      "path": "apps/web/README.md",
+      "bytes": 968,
+      "sha256": "89628d7fe5f3b3abf49ff4680c2028bbdfc78e65d9562dd6706fd03704f9a59f"
+    },
+    {
+      "path": "apps/web/app/globals.css",
+      "bytes": 4477,
+      "sha256": "94150812e9fd9ec63de342b576a125aea8d5b2d3625ffc25f033bc28ffe8302a"
+    },
+    {
+      "path": "apps/web/app/layout.tsx",
+      "bytes": 419,
+      "sha256": "0db313d56c053e35b947422ce54db3ba660107b7520de67a8c8bd4c38c8a066e"
+    },
+    {
+      "path": "apps/web/app/page.tsx",
+      "bytes": 157,
+      "sha256": "f1823f08961169a2e961ae71222a8d499642739ef6229fceacadc46bc930ed96"
+    },
+    {
+      "path": "apps/web/components/dashboard/client-table.tsx",
+      "bytes": 3603,
+      "sha256": "83c95fcd71cf75f4109e5543391e0ed0fc02defd186939bc24a1b1282fa3cfa1"
+    },
+    {
+      "path": "apps/web/components/dashboard/digit-samples.tsx",
+      "bytes": 1371,
+      "sha256": "92b6b1fec973face48b880817a2aee40498f52d92eb8bb83e106d341963fcf2b"
+    },
+    {
+      "path": "apps/web/components/dashboard/experiment-dashboard.tsx",
+      "bytes": 3173,
+      "sha256": "20c4497d99c65334a316251ecaf1021aef5ff30f0249a328871563bd88c93674"
+    },
+    {
+      "path": "apps/web/components/dashboard/experiment-form.tsx",
+      "bytes": 5247,
+      "sha256": "60b0ec6808b9f94e446e4964180ce9c7f71d11b52283da6d167d17887d15a889"
+    },
+    {
+      "path": "apps/web/components/dashboard/metrics-chart.tsx",
+      "bytes": 1442,
+      "sha256": "f79f5c80043fcee6d57fe686d0d936a48f14e486c5c45f039bd878dd933b7f0b"
+    },
+    {
+      "path": "apps/web/components/dashboard/status-cards.tsx",
+      "bytes": 898,
+      "sha256": "0b8ce928d4faa2e013894425479dd8327d6f5af8b4c0b7f84fa02ae783bf3532"
+    },
+    {
+      "path": "apps/web/components/dashboard/timing-chart.tsx",
+      "bytes": 1009,
+      "sha256": "7ba25e4565f0bbb86806c21afcf906b09ebf48c4662e1c9e611314658f73e9e1"
+    },
+    {
+      "path": "apps/web/components/ui/badge.tsx",
+      "bytes": 207,
+      "sha256": "a36fc3c72cb5785e98f5e97a0afdec3e0fcae915305dcd78277b64f5ef4911ba"
+    },
+    {
+      "path": "apps/web/components/ui/button.tsx",
+      "bytes": 388,
+      "sha256": "855ab5eab7fe126046890b15632513e869d23a3f6ab97f7dbc6699279269ef7b"
+    },
+    {
+      "path": "apps/web/components/ui/card.tsx",
+      "bytes": 574,
+      "sha256": "76679d53ff95593fb0c58fa149af88a1ed7ccef27da7427c1e9224d687c86726"
+    },
+    {
+      "path": "apps/web/eslint.config.mjs",
+      "bytes": 325,
+      "sha256": "77e9f34454d52f5986545c76c35c90aa6c82f29d00612fe85b7519d34031bb8b"
+    },
+    {
+      "path": "apps/web/lib/api.ts",
+      "bytes": 2432,
+      "sha256": "8c183927e9c377d5ce2ec771a1d65ca3a6fa86ad81235b1473d6c2f2c7331f57"
+    },
+    {
+      "path": "apps/web/lib/mock-data.ts",
+      "bytes": 1723,
+      "sha256": "f08a182652e10b73400fcd9071467550677cd9b26a88dd11f015de609d8e42f7"
+    },
+    {
+      "path": "apps/web/lib/types.ts",
+      "bytes": 1067,
+      "sha256": "8f2ba752c7fd4ed7c4691717c241e7ef0e98de191bdca0df1839ce36f28b8f90"
+    },
+    {
+      "path": "apps/web/next-env.d.ts",
+      "bytes": 118,
+      "sha256": "100c63b8ff3896173cbe3c2ec87a358a03599450842d816e0d70d8ee3de1b4ea"
+    },
+    {
+      "path": "apps/web/next.config.ts",
+      "bytes": 154,
+      "sha256": "331fedc8eb052f50d2691b4232d62f0a58d1bdd7477fe13ef5087d66e8261829"
+    },
+    {
+      "path": "apps/web/package.json",
+      "bytes": 852,
+      "sha256": "92ef224c4ea03d9111cd944d0e6dc648e5eba07f2000db1b68c6e3a669caeb93"
+    },
+    {
+      "path": "apps/web/postcss.config.mjs",
+      "bytes": 94,
+      "sha256": "dfac7ac2d86d326a0e5adb024e7943c181393ed17a5fcb8f0315b24c7da6ddde"
+    },
+    {
+      "path": "apps/web/tsconfig.json",
+      "bytes": 574,
+      "sha256": "18da6572b2488c4e4a6594decd4d427e2c5b40b4cb5ef9b900dc6319b165b362"
+    },
+    {
+      "path": "configs/README.md",
+      "bytes": 843,
+      "sha256": "7fe23d9969ddd2537b5b184ac3539c4447043b7751854916870dc7104b389537"
+    },
+    {
+      "path": "configs/fedavg-signflip.toml",
+      "bytes": 721,
+      "sha256": "4a6b8158de975b93af38a54053014092b4b036b589c676067736047f2ba1b11a"
+    },
+    {
+      "path": "configs/smoke.toml",
+      "bytes": 1571,
+      "sha256": "4249ede6ade2e31dfd45440c1cac7f4a283167c16da153b2a483f3c7b9def8cd"
+    },
+    {
+      "path": "configs/tdaw-ema-signflip.toml",
+      "bytes": 978,
+      "sha256": "918c8b01617e939fa4f8a78047c74bf3a87d2012c09919a8831a68811afd16d2"
+    },
+    {
+      "path": "configs/tdaw-fingerprint-only-signflip.toml",
+      "bytes": 990,
+      "sha256": "af46a1af342f3c552bdd35bbbc17b21143b6e24f01dea10dc17698042f8b533f"
+    },
+    {
+      "path": "configs/tdaw-label-flip-noniid.toml",
+      "bytes": 1182,
+      "sha256": "f3e5138ac281e6f8b7cfec93ec2fd98d41c523cb1cef2498ddd058cd2ca5d6b7"
+    },
+    {
+      "path": "configs/tdaw-onoff-signflip.toml",
+      "bytes": 1120,
+      "sha256": "c5f8f53811989d1ec5408cf885bd1f210c1207c53e22fc5833bd5728453eb135"
+    },
+    {
+      "path": "crates/control-api/AGENTS.md",
+      "bytes": 703,
+      "sha256": "979f218065637f885d741e4a541437c73ee0755fb0eb304510104b7eb2e8eea9"
+    },
+    {
+      "path": "crates/control-api/Cargo.toml",
+      "bytes": 451,
+      "sha256": "0fd7e15531ab1cc23d0074ac05d297ca4acd359e87f4f6f568dc7b2d52585f1e"
+    },
+    {
+      "path": "crates/control-api/src/main.rs",
+      "bytes": 5810,
+      "sha256": "b2b832c765e26fcd57cf0dbe08618248bef827ffcacc846c7d2067194d29ee09"
+    },
+    {
+      "path": "crates/tdaw-core/AGENTS.md",
+      "bytes": 807,
+      "sha256": "02c834f586adf545c2215f52603e6baccfef453c48dd8b2d39cdfea2010521aa"
+    },
+    {
+      "path": "crates/tdaw-core/Cargo.toml",
+      "bytes": 296,
+      "sha256": "627a0bea984456eb6074eb0f240c6d48778e75e7fc8e15099e2ff029ae4b9325"
+    },
+    {
+      "path": "crates/tdaw-core/src/aggregate.rs",
+      "bytes": 5120,
+      "sha256": "741fb545885e002f59bc844adb9ac708f6671d55b61c410728605a43f5a90943"
+    },
+    {
+      "path": "crates/tdaw-core/src/error.rs",
+      "bytes": 1069,
+      "sha256": "55a2a8924b1f64b55ebb8583406a983ca8f4b352811f3b62fa0b9471339ce293"
+    },
+    {
+      "path": "crates/tdaw-core/src/fingerprint.rs",
+      "bytes": 4261,
+      "sha256": "1ca7630920faf8688b78b2dae6e7cb93de3bc633b7ed867d8b661d0153aa8846"
+    },
+    {
+      "path": "crates/tdaw-core/src/lib.rs",
+      "bytes": 865,
+      "sha256": "3320d49cbf37760b43f1a5fd8470a51c8bfb5535ee35aead1aa3c90150ea432a"
+    },
+    {
+      "path": "crates/tdaw-core/src/statistics.rs",
+      "bytes": 1641,
+      "sha256": "9bcf336bb714ffad53eed0cb3dc25f1402ca1897107db397b6c6ff5ad8f84009"
+    },
+    {
+      "path": "crates/tdaw-core/src/types.rs",
+      "bytes": 6110,
+      "sha256": "eef3bc932167fcd03ac7327126892930c3e08e9b86ea6c96fb139e2eceb8427b"
+    },
+    {
+      "path": "crates/tdaw-core/src/weighting.rs",
+      "bytes": 10517,
+      "sha256": "061e3dc4d45ceaab622ff1542f6bacd5294b2897453fe8a7ab59891af6639c48"
+    },
+    {
+      "path": "crates/tdaw-core/tests/core_tests.rs",
+      "bytes": 6992,
+      "sha256": "f16461cb66bcfa27f5f0dbef9fd9570816de04384871bd0954e5f747244b1421"
+    },
+    {
+      "path": "crates/tdaw-py/Cargo.toml",
+      "bytes": 366,
+      "sha256": "6bc3b914485b1f4a0261257dbfffa1e1adcd5059f138040e653b55d63d001f33"
+    },
+    {
+      "path": "crates/tdaw-py/README.md",
+      "bytes": 575,
+      "sha256": "b9fccf0b0bd884642c29a85f281f61c5108beb37e5bdda9a374cfe56aa6889a6"
+    },
+    {
+      "path": "crates/tdaw-py/pyproject.toml",
+      "bytes": 295,
+      "sha256": "a541536db2b1a538e003732f8d6ac9d987e33b4555e1dfb0290b52cec0e4556d"
+    },
+    {
+      "path": "crates/tdaw-py/src/lib.rs",
+      "bytes": 9241,
+      "sha256": "c9f09de068c09d026dc2854ad9552799a7fa9c15cfa8e8fa75a3d93fbe7da9af"
+    },
+    {
+      "path": "docs/00-project-brief.md",
+      "bytes": 4071,
+      "sha256": "e4035a3c7d8097a4de0b028c39dd7a0dc04e5d6083ecfb49c2c7400facdf8604"
+    },
+    {
+      "path": "docs/01-architecture.md",
+      "bytes": 6617,
+      "sha256": "abff21fb69adfa07ba26f659c3d47f841ae0cfbee71831e3bb57622e94c872d0"
+    },
+    {
+      "path": "docs/02-algorithm-spec.md",
+      "bytes": 7107,
+      "sha256": "f85d64b785cb650b32eae9b4779e627569b4e9e7bb5ff8a2c2bdaa230c6cc771"
+    },
+    {
+      "path": "docs/03-threat-model.md",
+      "bytes": 4039,
+      "sha256": "8a891ac4c28e1af553518d8f41db9f2fdc835e748de27d73ce9669abe8d76fdb"
+    },
+    {
+      "path": "docs/04-experiment-plan.md",
+      "bytes": 4702,
+      "sha256": "ef5dba65bfd1fa37a379a8feb5257f1634b140c090370ec0b55aa4539f87d4c6"
+    },
+    {
+      "path": "docs/05-api-and-event-contracts.md",
+      "bytes": 3415,
+      "sha256": "94c3a578371d24eec6ca0939b2e08efd7add55f9a9f49b2469f001360204a4d3"
+    },
+    {
+      "path": "docs/06-ui-spec.md",
+      "bytes": 3511,
+      "sha256": "1bd8478057486313a8e3b1c1b9601dc1e39c588d5752b60824100d9c25680115"
+    },
+    {
+      "path": "docs/07-codex-execution-plan.md",
+      "bytes": 8603,
+      "sha256": "5018b957be3664c3ff36b80ec88aa4d89998fa20a86ac935630215c55ea35e77"
+    },
+    {
+      "path": "docs/08-paper-map.md",
+      "bytes": 8104,
+      "sha256": "0531c4464b874eb954a51626e7dacaf9c87218a6f5454b10908663c7b6c6f690"
+    },
+    {
+      "path": "docs/09-stack-and-version-notes.md",
+      "bytes": 2685,
+      "sha256": "bff4c30a331528566227c0123e57c9cc34c6d0681890c620cde25c3e64c356fe"
+    },
+    {
+      "path": "docs/10-research-report-outline.md",
+      "bytes": 2159,
+      "sha256": "9983c7e702df67385b5f86621f6400f0d54245f9922fbdc51ae2eca1fcccc7ea"
+    },
+    {
+      "path": "docs/adr/0001-visible-updates-first.md",
+      "bytes": 766,
+      "sha256": "4df49c4c64db31e532d5dabf0a5d506c9c6e0c2ffade256b29549db34e5b3b54"
+    },
+    {
+      "path": "docs/adr/0002-rust-core-python-adapter.md",
+      "bytes": 749,
+      "sha256": "5078a7a40e5a7bedba13c0c4869bbe15319a224288d46d2f5b145c428a55b039"
+    },
+    {
+      "path": "docs/adr/0003-swr-polling-first.md",
+      "bytes": 736,
+      "sha256": "47ad1d7636de4fe6c204e5acc115038acb331c15c29251410b3a65a63806f3d0"
+    },
+    {
+      "path": "docs/assets/original-draft-architecture.png",
+      "bytes": 48343,
+      "sha256": "9119c7994c55188f78475c5a5b555e9b435f6957a2dfc34eaab73015e11edac9"
+    },
+    {
+      "path": "docs/results/README.md",
+      "bytes": 483,
+      "sha256": "b0dab3181a7fbc13da4823dfa76bdc17a2caed3e0c718bb3da7e78199d078ff3"
+    },
+    {
+      "path": "docs/results/smoke.md",
+      "bytes": 777,
+      "sha256": "964898c09ad7571b0dff016077fac5225ee8578e3a2c200bcefa888bca35c5be"
+    },
+    {
+      "path": "mise.toml",
+      "bytes": 2344,
+      "sha256": "251424b49f6e8ad78463b12cd8f399eb97496b39b1baa4a38c44f05d900755c1"
+    },
+    {
+      "path": "pnpm-workspace.yaml",
+      "bytes": 23,
+      "sha256": "4a6b4edbc056a77611cb6b792b4367de083d8f1adbd901acf48d7480ecf3e23b"
+    },
+    {
+      "path": "schemas/event.schema.json",
+      "bytes": 1047,
+      "sha256": "23a4c57afcfc8a549d3c63c961768b28f8062bcf997d185e0eac0d0a2c3acc47"
+    },
+    {
+      "path": "schemas/experiment.schema.json",
+      "bytes": 4136,
+      "sha256": "3982d52891214102518b3fe3f494348bb30c01f9729884a1c4a945d1a563f9d0"
+    },
+    {
+      "path": "schemas/openapi.yaml",
+      "bytes": 6030,
+      "sha256": "f84e2d167976cf48d5267dea6c4bdd966c91683c6ec0135e98398b344281f1f1"
+    },
+    {
+      "path": "scripts/run_configs.py",
+      "bytes": 1515,
+      "sha256": "f59f7a8b103a941841da5fd71e7019fe8cfbe7674b9c8ea24891d55f8f106d4d"
+    },
+    {
+      "path": "scripts/validate_pack.py",
+      "bytes": 4842,
+      "sha256": "94792fd812cdf5e8638b8688bda05fac2efc119b571f1599cabde85def2b2e7d"
+    }
+  ]
+}

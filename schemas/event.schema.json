@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.invalid/tdaw-bfl/event.schema.json",
+  "title": "TDAW-BFL JSONL event",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "event_id", "run_id", "timestamp_utc", "event_type", "round", "payload"],
+  "properties": {
+    "schema_version": { "const": "1.0.0" },
+    "event_id": { "type": "string", "format": "uuid" },
+    "run_id": { "type": "string", "format": "uuid" },
+    "timestamp_utc": { "type": "string", "format": "date-time" },
+    "event_type": {
+      "enum": [
+        "run_started",
+        "round_started",
+        "client_decision",
+        "round_aggregated",
+        "evaluation",
+        "run_completed",
+        "run_failed"
+      ]
+    },
+    "round": { "type": ["integer", "null"], "minimum": 1 },
+    "payload": {
+      "type": "object",
+      "description": "Versioned event-specific derived data. Full model tensors and complete updates are forbidden.",
+      "additionalProperties": true
+    }
+  }
+}

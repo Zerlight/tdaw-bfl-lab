@@ -1,0 +1,77 @@
+# TDAW-BFL Lab
+
+A workshop-scale research platform for **temporal-difference adaptive weighting in Byzantine-robust collaborative learning**.
+
+The platform simulates multiple MNIST clients that train locally and send model updates to a centralized server. The server computes low-dimensional update fingerprints, tracks client behavior over rounds, assigns adaptive weights, clips/aggregates accepted updates, and updates a global model. The algorithmic path is implemented in Rust; PyTorch and Flower remain in Python; experiments are controlled through a Rust API and inspected through a Next.js dashboard.
+
+> The default configuration is deliberately **not privacy-preserving secure aggregation**. The server sees individual client updates so it can validate, fingerprint, and weight them. Flower SecAgg+ is retained as a later comparison mode because it hides individual updates from the server.
+
+## Read this first
+
+1. `CODEX_START_HERE.md` — operating brief for Codex.
+2. `PACK_STATUS.md` — what is present, verified, and still unverified.
+3. `AGENTS.md` — repository rules and definition of done.
+4. `docs/00-project-brief.md` through `docs/07-codex-execution-plan.md`.
+5. `TASKS.md` — prioritized implementation backlog.
+
+## Proposed vertical slice
+
+```text
+MNIST partitions
+    -> local PyTorch training
+    -> per-client model deltas
+    -> Rust fingerprints + temporal trust + adaptive weights
+    -> clipped weighted aggregation
+    -> global model evaluation
+    -> JSONL events
+    -> Rust control API
+    -> Next.js experiment dashboard
+```
+
+## Quick start
+
+```bash
+mise trust
+mise install
+mise run bootstrap
+mise run doctor
+mise run run-smoke
+```
+
+In separate terminals:
+
+```bash
+mise run api
+mise run web
+```
+
+The pack contains the Rust algorithm source, a complete local-process MNIST runner, an API/dashboard scaffold, and staged Flower boundaries. See `PACK_STATUS.md`: Python structure and unit tests were verified while Rust/Node builds and the end-to-end MNIST smoke run still require the pinned target toolchain.
+
+## Technology choices
+
+| Layer | Choice |
+|---|---|
+| Algorithm core | Rust (`tdaw-core`) |
+| Python bridge | PyO3 + maturin (`tdaw-py`) |
+| Training | PyTorch, torchvision, MNIST |
+| Federated orchestration | Flower; visible-update strategy first, SecAgg+ comparison later |
+| Control plane | Rust, Axum; SQLite/SQLx is the target persistence layer |
+| Frontend | Next.js, React, SWR, coss UI, TanStack Table only, Apache ECharts |
+| Toolchain | mise, uv, pnpm, Cargo |
+
+## Research question
+
+Does a history-aware weighting rule that reacts to the **change** in a client's anomaly score improve attack robustness and recovery behavior over current-round-only robust aggregation, without unacceptable accuracy loss, false-positive rejection, or runtime overhead?
+
+## First experiment matrix
+
+- 10 clients, 20–30 rounds, 1 local epoch, batch size 32.
+- IID and Dirichlet non-IID partitions (`alpha = 1.0`, `0.3`).
+- 0%, 20%, and 40% malicious clients.
+- Attacks: sign flip/scaling, Gaussian update, and label flip.
+- Aggregators: FedAvg, coordinate median, trimmed mean, fingerprint-only weighting, temporal weighting.
+- Metrics: clean accuracy/loss, attack success where applicable, TPR/FPR, malicious weight mass, honest rejection rate, update-distance diagnostics, wall-clock time, algorithm time, and approximate communication bytes.
+
+## Important terminology
+
+With multiple local mini-batches or local epochs, clients send **model deltas**, not literal per-batch gradients. The project may describe them as gradient proxies when comparing update directions, but reports and code should use precise terminology.

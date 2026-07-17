@@ -1,0 +1,67 @@
+[run]
+name = "tdaw-onoff-signflip"
+seed = 20260719
+output_dir = ".data/runs"
+
+[model]
+kind = "mlp_mnist"
+hidden_dim = 128
+
+[data]
+root = ".data/mnist"
+num_clients = 10
+partition = "iid"
+dirichlet_alpha = 1.0
+validation_size = 500
+train_subset_size = 10000
+test_subset_size = 3000
+min_client_samples = 100
+
+[training]
+rounds = 20
+client_fraction = 1.0
+local_epochs = 1
+batch_size = 64
+learning_rate = 0.05
+
+[aggregation]
+method = "tdaw"
+trim_fraction = 0.2
+server_validation = true
+
+[aggregation.tdaw.scoring]
+reject_threshold = 0.82
+min_rounds_before_soft_reject = 2
+
+[aggregation.tdaw.temporal]
+rho = 0.85
+worsening_penalty = 0.30
+recovery_bonus = 0.03
+initial_trust = 0.70
+
+[aggregation.tdaw.weighting]
+sample_power = 1.0
+trust_weight = 2.0
+anomaly_weight = 3.0
+temperature = 1.0
+max_weight = 0.25
+fallback_keep_best = true
+
+[aggregation.tdaw.aggregate]
+clip_factor = 2.0
+
+[attack]
+kind = "sign_flip"
+fraction = 0.20
+scale = 5.0
+gaussian_std = 1.0
+label_shift = 1
+start_round = 3
+period = 4
+active_rounds = 2
+
+[execution]
+mode = "local-research"
+device = "cpu"
+allow_python_fallback = false
+emit_stdout_events = false

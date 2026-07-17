@@ -1,0 +1,86 @@
+min_version = "2025.7.12"
+
+[tools]
+rust = "1.97.1"
+python = "3.13.14"
+node = "24"
+uv = "0.11.22"
+pnpm = "11.13.1"
+
+[env]
+TDAW_REPO_ROOT = "{{config_root}}"
+TDAW_DATA_DIR = "{{config_root}}/.data"
+TDAW_API_ADDR = "127.0.0.1:8787"
+_.python.venv = { path = ".venv", create = true }
+
+[tasks.bootstrap]
+description = "Install Python and web dependencies, then build the Rust Python extension"
+run = [
+  "mkdir -p .data/runs",
+  "uv sync --project apps/federation --all-groups",
+  "uv run --project apps/federation maturin develop --manifest-path crates/tdaw-py/Cargo.toml",
+  "pnpm --dir apps/web install",
+]
+
+[tasks.doctor]
+description = "Check local tools, imports, repository contracts, and configuration files"
+run = [
+  "python scripts/validate_pack.py",
+  "uv run --project apps/federation tdaw-doctor",
+]
+
+[tasks.fmt]
+description = "Format Rust, Python, and web source"
+run = [
+  "cargo fmt --all",
+  "uv run --project apps/federation ruff format .",
+  "pnpm --dir apps/web exec prettier --write .",
+]
+
+[tasks.lint]
+description = "Run static analysis"
+run = [
+  "cargo clippy --workspace --all-targets -- -D warnings",
+  "uv run --project apps/federation ruff check .",
+  "uv run --project apps/federation mypy src",
+  "pnpm --dir apps/web lint",
+  "pnpm --dir apps/web typecheck",
+]
+
+[tasks.test]
+description = "Run Rust and Python tests"
+run = [
+  "cargo test --workspace",
+  "uv run --project apps/federation pytest",
+]
+
+[tasks.check]
+description = "Run repository validation, linting, and tests"
+depends = ["doctor", "lint", "test"]
+
+[tasks.run-smoke]
+description = "Run a short local MNIST experiment in research-visible mode"
+run = "uv run --project apps/federation tdaw-local --config configs/smoke.toml"
+
+[tasks.api]
+description = "Start the Rust experiment control API"
+run = "cargo run -p control-api"
+
+[tasks.web]
+description = "Start the Next.js dashboard"
+run = "pnpm --dir apps/web dev"
+
+[tasks.dev]
+description = "Print the commands for running API, dashboard, and simulator in separate terminals"
+run = '''
+printf '%s\n' \
+  'Terminal 1: mise run api' \
+  'Terminal 2: mise run web' \
+  'Terminal 3: mise run run-smoke'
+'''
+
+[tasks.coss-init]
+description = "Initialize coss UI in the Next.js app; review the generated diff before committing"
+dir = "apps/web"
+interactive = true
+run = "pnpm dlx shadcn@latest init @coss/style"

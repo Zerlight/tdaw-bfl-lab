@@ -1,0 +1,144 @@
+#!/usr/bin/env python3
+"""Fast, dependency-free structural validation for the startup pack."""
+
+from __future__ import annotations
+
+import compileall
+import json
+import sys
+import tomllib
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _check_required_files(errors: list[str]) -> None:
+    required = [
+        "README.md",
+        "CODEX_START_HERE.md",
+        "AGENTS.md",
+        "TASKS.md",
+        "DECISIONS.md",
+        "mise.toml",
+        "Cargo.toml",
+        "configs/smoke.toml",
+        "schemas/experiment.schema.json",
+        "schemas/event.schema.json",
+        "schemas/openapi.yaml",
+        "crates/tdaw-core/src/lib.rs",
+        "crates/tdaw-py/src/lib.rs",
+        "crates/control-api/src/main.rs",
+        "apps/federation/src/tdaw_fl/local_sim.py",
+        "apps/web/package.json",
+        "apps/web/app/page.tsx",
+    ]
+    for relative in required:
+        if not (ROOT / relative).is_file():
+            errors.append(f"missing required file: {relative}")
+
+
+def _parse_structured_files(errors: list[str]) -> dict[str, Any]:
+    counts = {"json": 0, "toml": 0}
+    for path in sorted(ROOT.rglob("*.json")):
+        if any(part in {"node_modules", ".next"} for part in path.parts):
+            continue
+        try:
+            json.loads(path.read_text(encoding="utf-8"))
+            counts["json"] += 1
+        except Exception as error:  # noqa: BLE001
+            errors.append(f"invalid JSON {path.relative_to(ROOT)}: {error}")
+    for path in sorted(ROOT.rglob("*.toml")):
+        if any(part in {"target", ".venv"} for part in path.parts):
+            continue
+        try:
+            with path.open("rb") as handle:
+                tomllib.load(handle)
+            counts["toml"] += 1
+        except Exception as error:  # noqa: BLE001
+            errors.append(f"invalid TOML {path.relative_to(ROOT)}: {error}")
+    return counts
+
+
+def _validate_python(errors: list[str]) -> None:
+    federation_root = ROOT / "apps" / "federation"
+    ok = compileall.compile_dir(
+        str(federation_root / "src"),
+        quiet=1,
+        force=True,
+    ) and compileall.compile_dir(
+        str(federation_root / "tests"),
+        quiet=1,
+        force=True,
+    )
+    if not ok:
+        errors.append("Python bytecode compilation failed")
+
+    sys.path.insert(0, str(federation_root / "src"))
+    try:
+        from tdaw_fl.config import ExperimentConfig
+
+        for config_path in sorted((ROOT / "configs").glob("*.toml")):
+            ExperimentConfig.from_file(config_path)
+    except Exception as error:  # noqa: BLE001
+        errors.append(f"typed experiment config validation failed: {error}")
+    finally:
+        sys.path.pop(0)
+
+
+def _validate_frontend_policy(errors: list[str]) -> None:
+    package_path = ROOT / "apps" / "web" / "package.json"
+    if not package_path.exists():
+        return
+    package = json.loads(package_path.read_text(encoding="utf-8"))
+    all_dependencies = {
+        **package.get("dependencies", {}),
+        **package.get("devDependencies", {}),
+    }
+    tanstack = sorted(name for name in all_dependencies if name.startswith("@tanstack/"))
+    if tanstack != ["@tanstack/react-table"]:
+        errors.append(
+            "frontend dependency policy violation: only @tanstack/react-table is permitted; "
+            f"found {tanstack}"
+        )
+    required = {"next", "react", "swr", "echarts", "echarts-for-react", "zod"}
+    missing = sorted(required - all_dependencies.keys())
+    if missing:
+        errors.append(f"frontend is missing required dependencies: {missing}")
+
+    for path in sorted((ROOT / "apps" / "web").rglob("*.ts*")):
+        text = path.read_text(encoding="utf-8")
+        for token in ["@tanstack/react-query", "@tanstack/router", "@tanstack/react-form"]:
+            if token in text:
+                errors.append(f"forbidden TanStack import {token} in {path.relative_to(ROOT)}")
+
+
+def _validate_contract_language(errors: list[str]) -> None:
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    brief = (ROOT / "CODEX_START_HERE.md").read_text(encoding="utf-8")
+    for required_phrase in ["not privacy-preserving", "model deltas", "SecAgg+"]:
+        if required_phrase not in readme + brief:
+            errors.append(f"missing architecture disclaimer/term: {required_phrase}")
+
+
+def main() -> None:
+    errors: list[str] = []
+    _check_required_files(errors)
+    counts = _parse_structured_files(errors)
+    _validate_python(errors)
+    _validate_frontend_policy(errors)
+    _validate_contract_language(errors)
+
+    report = {
+        "ok": not errors,
+        "root": str(ROOT),
+        "parsed": counts,
+        "errors": errors,
+    }
+    print(json.dumps(report, indent=2, sort_keys=True))
+    if errors:
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

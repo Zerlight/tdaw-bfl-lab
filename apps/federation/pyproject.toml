@@ -1,0 +1,50 @@
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "tdaw-fl"
+version = "0.1.0"
+description = "PyTorch/MNIST simulator and Flower adapter for the TDAW-BFL workshop lab"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+  "flwr[simulation]==1.32.1",
+  "numpy==2.5.1",
+  "torch==2.13.0",
+  "torchvision==0.28.0",
+]
+
+[project.scripts]
+tdaw-local = "tdaw_fl.local_sim:main"
+tdaw-doctor = "tdaw_fl.doctor:main"
+
+[dependency-groups]
+dev = [
+  "maturin==1.14.1",
+  "mypy>=1.18,<2",
+  "pytest>=8.4,<9",
+  "ruff>=0.12,<1",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tdaw_fl"]
+
+[tool.pytest.ini_options]
+addopts = "-q"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+ignore = ["E501"]
+
+[tool.mypy]
+python_version = "3.13"
+check_untyped_defs = true
+disallow_untyped_defs = true
+ignore_missing_imports = true
+warn_unused_ignores = true
+warn_return_any = true

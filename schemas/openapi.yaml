@@ -1,0 +1,184 @@
+openapi: 3.1.0
+info:
+  title: TDAW-BFL experiment control API
+  version: 0.1.0
+  description: >-
+    Local workshop control plane. The startup implementation provides lifecycle
+    scaffolding; SQLite persistence, process supervision, and live metric queries
+    are P1 tasks.
+servers:
+  - url: http://127.0.0.1:8787
+paths:
+  /healthz:
+    get:
+      operationId: health
+      responses:
+        "200":
+          description: Service health
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, service, persistence]
+                properties:
+                  status: { type: string }
+                  service: { type: string }
+                  persistence: { type: string }
+  /api/v1/experiments:
+    get:
+      operationId: listExperiments
+      responses:
+        "200":
+          description: Experiments ordered newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Experiment" }
+    post:
+      operationId: createExperiment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateExperiment" }
+      responses:
+        "201":
+          description: Experiment record created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Experiment" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+  /api/v1/experiments/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ExperimentId"
+    get:
+      operationId: getExperiment
+      responses:
+        "200":
+          description: Experiment record
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Experiment" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/experiments/{id}/start:
+    parameters:
+      - $ref: "#/components/parameters/ExperimentId"
+    post:
+      operationId: startExperiment
+      responses:
+        "200":
+          description: Experiment queued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Experiment" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/experiments/{id}/stop:
+    parameters:
+      - $ref: "#/components/parameters/ExperimentId"
+    post:
+      operationId: stopExperiment
+      responses:
+        "200":
+          description: Experiment marked stopped
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Experiment" }
+        "404": { $ref: "#/components/responses/NotFound" }
+  /api/v1/experiments/{id}/metrics:
+    parameters:
+      - $ref: "#/components/parameters/ExperimentId"
+      - in: query
+        name: after_round
+        schema: { type: integer, minimum: 0, default: 0 }
+    get:
+      operationId: getExperimentMetrics
+      description: P1 target endpoint populated from JSONL events.
+      responses:
+        "200":
+          description: Derived per-round metrics only
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/RoundMetric" }
+  /api/v1/experiments/{id}/clients:
+    parameters:
+      - $ref: "#/components/parameters/ExperimentId"
+      - in: query
+        name: round
+        required: true
+        schema: { type: integer, minimum: 1 }
+    get:
+      operationId: getClientDecisions
+      description: P1 target endpoint. Never returns full model updates.
+      responses:
+        "200":
+          description: Per-client derived decision evidence
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ClientDecision" }
+components:
+  parameters:
+    ExperimentId:
+      in: path
+      name: id
+      required: true
+      schema: { type: string, format: uuid }
+  schemas:
+    CreateExperiment:
+      type: object
+      additionalProperties: false
+      required: [name, config]
+      properties:
+        name: { type: string, minLength: 1 }
+        config: { type: object, additionalProperties: true }
+    Experiment:
+      type: object
+      required: [id, name, status, config, created_at_utc, updated_at_utc]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        status:
+          enum: [draft, queued, running, completed, failed, stopped]
+        config: { type: object, additionalProperties: true }
+        created_at_utc: { type: string, format: date-time }
+        updated_at_utc: { type: string, format: date-time }
+    RoundMetric:
+      type: object
+      required: [round, test_accuracy, test_loss]
+      properties:
+        round: { type: integer, minimum: 1 }
+        test_accuracy: { type: number, minimum: 0, maximum: 1 }
+        test_loss: { type: number }
+        malicious_weight_mass: { type: number, minimum: 0, maximum: 1 }
+        fpr: { type: number, minimum: 0, maximum: 1 }
+        aggregation_ms: { type: number, minimum: 0 }
+    ClientDecision:
+      type: object
+      required: [client_id, accepted, anomaly_score, trust, weight]
+      properties:
+        client_id: { type: string }
+        accepted: { type: boolean }
+        anomaly_score: { type: number, minimum: 0, maximum: 1 }
+        anomaly_innovation: { type: number }
+        trust: { type: number, minimum: 0, maximum: 1 }
+        weight: { type: number, minimum: 0, maximum: 1 }
+        fingerprint: { type: [object, "null"], additionalProperties: true }
+  responses:
+    BadRequest:
+      description: Invalid request
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: true
+    NotFound:
+      description: Experiment not found
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: true

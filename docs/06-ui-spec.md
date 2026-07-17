@@ -1,0 +1,105 @@
+# Dashboard specification
+
+## Product goal
+
+Provide a compact experiment cockpit for a workshop team. The UI should make it easy to launch a committed configuration, understand run progress, inspect client weights/fingerprints, view representative MNIST data, and compare results. It is not an infrastructure administration console.
+
+## Technology constraints
+
+- Next.js App Router and React.
+- SWR for API fetching, polling, revalidation, and mutation.
+- coss UI components initialized through its shadcn-compatible preset.
+- TanStack Table is permitted; no TanStack Query, Router, Form, Virtual, or other TanStack package.
+- Apache ECharts for plots.
+- ESLint flat configuration; use the `eslint` CLI rather than the removed `next lint` command.
+- Keep state local unless it is server state fetched through SWR.
+
+## Pages
+
+### `/`
+
+Experiment list and quick-create form:
+
+- name/config preset;
+- mode;
+- seed;
+- client/round/training parameters;
+- partition and Dirichlet alpha;
+- attack and malicious fraction;
+- aggregator and TDAW parameters;
+- create/start/stop actions;
+- status, latest accuracy, duration, and link to detail.
+
+### `/experiments/[id]`
+
+- lifecycle/status header;
+- configuration summary;
+- accuracy and loss chart;
+- malicious weight mass and accepted-client chart;
+- timing breakdown;
+- round selector;
+- client decision table;
+- selected-client detail/fingerprint panel;
+- sample digit grid and label distribution;
+- artifact links.
+
+### `/compare?ids=a,b`
+
+- aligned accuracy/loss curves;
+- final metric cards;
+- cost table;
+- configuration diff;
+- detector metric comparison.
+
+## Client table columns
+
+Use TanStack Table only for this data grid:
+
+- client ID;
+- sample count;
+- selected round;
+- ground-truth attack label in simulator runs;
+- accepted/rejected;
+- anomaly score;
+- innovation;
+- trust;
+- normalized weight;
+- norm;
+- cosine;
+- sign agreement;
+- validation loss delta;
+- reason codes.
+
+Default sorting should place rejected/high-anomaly clients first. Support column visibility and a simple client-ID/reason filter. Avoid server-side pagination until runs exceed a few thousand rows.
+
+## Polling
+
+Suggested SWR intervals:
+
+- running experiment status: 1000 ms;
+- metrics series: 1500–2500 ms;
+- selected-round client table: 1000–2000 ms;
+- completed run: polling disabled.
+
+Use conditional keys to stop fetching when no experiment is selected. Back off or show a disconnected indicator after repeated failures.
+
+## Digit/data display
+
+The server may return a small curated set of sample images as PNG or compact arrays specifically authorized for visualization. Never expose an entire client dataset. In simulation mode, show:
+
+- 1–3 samples per selected client;
+- label histogram;
+- partition size;
+- whether samples are clean or transformed by a configured label/trigger attack.
+
+## Accessibility and presentation
+
+- Keyboard-accessible forms and tables.
+- Text/status icon in addition to color.
+- Tooltips explain anomaly, innovation, trust, and weight.
+- Plot axes always include units and round numbers.
+- Provide an explicit “simulator ground truth” badge for malicious labels; do not imply the detector knows them.
+
+## Initial implementation in the pack
+
+The included dashboard renders mock/fallback data and exercises SWR, TanStack Table, and ECharts. Temporary UI primitives are local placeholders. Run `mise run coss-init`, inspect the generated diff, then replace the placeholders with coss UI components before considering the frontend complete.

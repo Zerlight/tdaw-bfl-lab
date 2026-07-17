@@ -1,0 +1,13 @@
+[build-system]
+requires = ["maturin>=1.14,<2"]
+build-backend = "maturin"
+
+[project]
+name = "tdaw-py"
+version = "0.1.0"
+description = "Python extension for the TDAW Rust algorithm core"
+requires-python = ">=3.13,<3.14"
+
+[tool.maturin]
+module-name = "tdaw_py"
+features = ["pyo3/extension-module"]

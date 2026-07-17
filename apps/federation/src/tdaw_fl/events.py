@@ -1,0 +1,108 @@
+"""Versioned JSONL event writing and reproducibility metadata."""
+
+from __future__ import annotations
+
+import hashlib
+import importlib.metadata
+import json
+import platform
+import subprocess
+import sys
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+
+@dataclass
+class EventWriter:
+    run_id: str
+    run_dir: Path
+    emit_stdout: bool = True
+
+    def __post_init__(self) -> None:
+        self.run_dir.mkdir(parents=True, exist_ok=False)
+        self._events_path = self.run_dir / "events.jsonl"
+        self._handle = self._events_path.open("a", encoding="utf-8", buffering=1)
+
+    def close(self) -> None:
+        self._handle.close()
+
+    def emit(self, event_type: str, round_number: int | None, payload: dict[str, Any]) -> dict[str, Any]:
+        event = {
+            "schema_version": "1.0.0",
+            "event_id": str(uuid.uuid4()),
+            "run_id": self.run_id,
+            "timestamp_utc": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
+            "event_type": event_type,
+            "round": round_number,
+            "payload": to_jsonable(payload),
+        }
+        line = json.dumps(event, sort_keys=True, separators=(",", ":"))
+        self._handle.write(line + "\n")
+        if self.emit_stdout:
+            print(line, flush=True)
+        return event
+
+
+def write_json(path: Path, value: Any) -> None:
+    path.write_text(json.dumps(to_jsonable(value), indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def hash_json(value: Any) -> str:
+    encoded = json.dumps(to_jsonable(value), sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def environment_snapshot() -> dict[str, Any]:
+    packages = {}
+    for name in ["flwr", "numpy", "torch", "torchvision", "tdaw-fl"]:
+        try:
+            packages[name] = importlib.metadata.version(name)
+        except importlib.metadata.PackageNotFoundError:
+            packages[name] = None
+    try:
+        import tdaw_py  # type: ignore[import-not-found]
+
+        rust_extension = tdaw_py.core_version()
+    except Exception as error:  # noqa: BLE001 - doctor metadata must not abort the run
+        rust_extension = f"unavailable: {error}"
+    return {
+        "python": sys.version,
+        "platform": platform.platform(),
+        "machine": platform.machine(),
+        "packages": packages,
+        "tdaw_py": rust_extension,
+        "git_commit": _git_commit(),
+    }
+
+
+def to_jsonable(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {str(key): to_jsonable(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple, set)):
+        return [to_jsonable(item) for item in value]
+    if isinstance(value, np.ndarray):
+        return value.tolist()
+    if isinstance(value, np.generic):
+        return value.item()
+    if isinstance(value, Path):
+        return str(value)
+    return value
+
+
+def _git_commit() -> str | None:
+    try:
+        result = subprocess.run(
+            ["git", "rev-parse", "HEAD"],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=2,
+        )
+    except (FileNotFoundError, subprocess.SubprocessError):
+        return None
+    return result.stdout.strip() or None

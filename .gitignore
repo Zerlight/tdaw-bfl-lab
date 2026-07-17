@@ -1,0 +1,40 @@
+# Rust
+/target/
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+
+# Node
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+
+# Local data and runs
+.data/
+data/
+runs/
+*.sqlite
+*.sqlite3
+
+# Build products
+/dist/
+/build/
+*.so
+*.dylib
+*.dll
+
+# IDE / OS
+.DS_Store
+.idea/
+.vscode/
+
+# Secrets
+.env
+.env.local
