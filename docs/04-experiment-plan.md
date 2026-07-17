@@ -188,4 +188,6 @@ summary.json
 
 The resolved configuration—not the original partial TOML—is the source of truth for analysis. Before round 1, the runner expands a partial `aggregation.tdaw` object through the authoritative Rust defaults and persists that complete object in `resolved-config.json`. Flower-visible runs additionally record `flower_run_id`, the observed-node-to-logical-client mapping, pinned container images, isolation profile, and resource limits in `environment.json` or a referenced deployment manifest. TDAW history is scoped by project `run_id` and cannot carry across runs merely because the federation is long-lived.
 
+The partition manifest records named seeds for the train/validation split, client partitioning, and test subset, plus the calibration-set label histogram required to interpret server-validation bias. `mise run run-smoke` validates the six required successful-run artifacts, their cross-file hashes and IDs, and every emitted event against `schemas/event.schema.json`.
+
 When a run is supervised by the paired sweep (or later by the control API), the supervisor also captures `stdout.log` and `stderr.log` beside these artifacts. The sweep checkpoints its consolidated tables after each finished case; interruption preserves every prior checkpoint, while output from the currently active child is captured only after that child exits.

@@ -7,6 +7,7 @@
 - Full model updates are never serialized into event files or returned to the browser.
 - Field names include units where ambiguity is possible.
 - The Rust core returns detailed decisions; Python emits only approved derived fields.
+- JSON artifacts and events never contain `NaN` or infinity; non-finite values are rejected before serialization.
 
 ## Experiment API target
 

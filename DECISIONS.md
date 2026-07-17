@@ -14,3 +14,4 @@ This file summarizes active decisions. Detailed rationale is in `docs/adr/`.
 | ADR-0008 | Use PostgreSQL through SQLx for control-plane metadata, run locally with standard Docker Compose compatible with OrbStack; keep run artifacts on disk. | Accepted |
 | ADR-0009 | Keep the single-process simulator as the reference and use a long-lived Flower Compose federation for multi-container training. | Accepted |
 | ADR-0010 | Omit missing optional fingerprint evidence from temporal drift instead of substituting numeric zero. | Accepted |
+| ADR-0011 | Enforce experiment schemas as executable reproducibility boundaries for local runs. | Accepted |

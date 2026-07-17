@@ -43,18 +43,20 @@ def _bridge_check() -> dict[str, Any]:
         payload = json.loads(payload_json)
         decisions = payload["outcome"]["decisions"]
         attacker = next(item for item in decisions if item["client_id"] == "attacker")
-        honest_weight = sum(
+        honest_weights = [
             float(item["normalized_weight"])
             for item in decisions
             if item["client_id"].startswith("honest")
-        )
+        ]
+        attacker_weight = float(attacker["normalized_weight"])
         return {
             "ok": bool(np.isfinite(aggregate).all())
-            and honest_weight > float(attacker["normalized_weight"]),
+            and all(honest_weight > attacker_weight for honest_weight in honest_weights),
             "core_version": tdaw_py.core_version(),
             "aggregate_shape": list(np.asarray(aggregate).shape),
-            "attacker_weight": attacker["normalized_weight"],
-            "honest_weight_total": honest_weight,
+            "attacker_weight": attacker_weight,
+            "honest_weight_total": sum(honest_weights),
+            "honest_weight_min": min(honest_weights),
         }
     except Exception as error:
         return {"ok": False, "error": f"{type(error).__name__}: {error}"}

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 from tdaw_fl.attacks import apply_update_attack, attack_is_active, select_malicious_clients
 from tdaw_fl.config import AttackConfig
@@ -28,6 +29,23 @@ def test_sign_flip_attack() -> None:
         np.random.default_rng(7),
     )
     np.testing.assert_allclose(attacked, np.asarray([-3.0, 6.0]))
+
+
+def test_update_attacks_reject_invalid_scales() -> None:
+    update = np.asarray([1.0, -2.0], dtype=np.float64)
+
+    with pytest.raises(ValueError, match="sign-flip scale must be finite and positive"):
+        apply_update_attack(
+            update,
+            AttackConfig(kind="sign_flip", scale=float("inf")),
+            np.random.default_rng(7),
+        )
+    with pytest.raises(ValueError, match="gaussian_std must be finite and positive"):
+        apply_update_attack(
+            update,
+            AttackConfig(kind="gaussian", gaussian_std=0.0),
+            np.random.default_rng(7),
+        )
 
 
 def test_on_off_schedule() -> None:

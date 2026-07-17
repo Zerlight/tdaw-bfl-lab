@@ -20,6 +20,7 @@ class AggregationOutput:
     aggregate: np.ndarray
     decisions: list[dict[str, Any]]
     fingerprints: dict[str, dict[str, Any]]
+    next_fingerprints: dict[str, dict[str, Any]]
     next_histories: dict[str, dict[str, Any]]
     diagnostics: dict[str, Any]
     timings: dict[str, Any]
@@ -49,10 +50,24 @@ def _require_extension() -> Any:
 def resolve_tdaw_config(config: dict[str, Any]) -> dict[str, Any]:
     """Fill a partial TDAW config using the authoritative Rust defaults."""
     tdaw_py = _require_extension()
-    resolved = json.loads(tdaw_py.resolve_tdaw_config(json.dumps(config, sort_keys=True)))
+    resolved = json.loads(
+        tdaw_py.resolve_tdaw_config(json.dumps(config, sort_keys=True, allow_nan=False))
+    )
     if not isinstance(resolved, dict):
         raise TypeError("tdaw_py.resolve_tdaw_config returned a non-object JSON value")
+    _reject_unknown_config_keys(config, resolved, "aggregation.tdaw")
     return resolved
+
+
+def _reject_unknown_config_keys(
+    provided: dict[str, Any], resolved: dict[str, Any], path: str
+) -> None:
+    for key, value in provided.items():
+        if key not in resolved:
+            raise ValueError(f"unknown configuration key: {path}.{key}")
+        resolved_value = resolved[key]
+        if isinstance(value, dict) and isinstance(resolved_value, dict):
+            _reject_unknown_config_keys(value, resolved_value, f"{path}.{key}")
 
 
 def aggregate_tdaw(
@@ -77,9 +92,9 @@ def aggregate_tdaw(
     python_array_conversion_us = (time.perf_counter() - conversion_started) * 1_000_000.0
 
     serialization_started = time.perf_counter()
-    previous_fingerprints_json = json.dumps(previous_fingerprints, sort_keys=True)
-    histories_json = json.dumps(histories, sort_keys=True)
-    config_json = json.dumps(config, sort_keys=True) if config else None
+    previous_fingerprints_json = json.dumps(previous_fingerprints, sort_keys=True, allow_nan=False)
+    histories_json = json.dumps(histories, sort_keys=True, allow_nan=False)
+    config_json = json.dumps(config, sort_keys=True, allow_nan=False) if config else None
     input_json_serialization_us = (time.perf_counter() - serialization_started) * 1_000_000.0
 
     bridge_call_started = time.perf_counter()
@@ -106,6 +121,12 @@ def aggregate_tdaw(
     ]
     fingerprints = dict(payload["fingerprints"])
     next_histories = dict(payload["outcome"]["next_histories"])
+    next_fingerprints = {
+        client_id: fingerprint
+        for client_id, fingerprint in fingerprints.items()
+        if int(next_histories[client_id]["rounds_seen"])
+        > int(histories.get(client_id, {}).get("rounds_seen", 0))
+    }
     diagnostics = dict(payload["aggregation"])
     total_bridge_wall_us = (time.perf_counter() - total_bridge_started) * 1_000_000.0
 
@@ -124,6 +145,7 @@ def aggregate_tdaw(
         aggregate=aggregate_array,
         decisions=decisions,
         fingerprints=fingerprints,
+        next_fingerprints=next_fingerprints,
         next_histories=next_histories,
         diagnostics=diagnostics,
         timings=timings,
@@ -140,6 +162,7 @@ def aggregate_baseline(
     total_started = time.perf_counter()
     conversion_started = time.perf_counter()
     updates = np.ascontiguousarray(updates, dtype=np.float64)
+    _validate_baseline_inputs(updates, sample_counts)
     python_array_conversion_us = (time.perf_counter() - conversion_started) * 1_000_000.0
 
     if method == "fedavg":
@@ -209,3 +232,17 @@ def aggregate_baseline(
             "total_wall_us": total_wall_us,
         },
     )
+
+
+def _validate_baseline_inputs(updates: np.ndarray, sample_counts: list[int]) -> None:
+    if updates.ndim != 2 or updates.shape[0] == 0 or updates.shape[1] == 0:
+        raise ValueError("updates must be a non-empty two-dimensional matrix")
+    if updates.shape[0] != len(sample_counts):
+        raise ValueError("sample_counts length must match the number of updates")
+    if not np.isfinite(updates).all():
+        raise ValueError("updates must contain only finite values")
+    if any(
+        isinstance(count, bool) or not isinstance(count, int) or count <= 0
+        for count in sample_counts
+    ):
+        raise ValueError("sample_counts must contain only positive integers")

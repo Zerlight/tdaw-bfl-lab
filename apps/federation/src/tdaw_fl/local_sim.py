@@ -24,6 +24,7 @@ from typing import Any, cast
 import numpy as np
 import torch
 
+from .artifacts import verify_run_artifacts
 from .attacks import (
     LabelFlipDataset,
     apply_update_attack,
@@ -48,6 +49,7 @@ from .rust_backend import (
     aggregate_tdaw,
     resolve_tdaw_config,
 )
+from .seeding import derived_seed
 
 
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -55,21 +57,18 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         description="Run a deterministic, research-visible MNIST collaboration experiment."
     )
     parser.add_argument("--config", required=True, help="Path to a TOML or JSON experiment config")
+    parser.add_argument(
+        "--event-schema",
+        help="Validate completed run artifacts against this event schema",
+    )
     return parser.parse_args(argv)
-
-
-def _derived_seed(base_seed: int, *parts: object) -> int:
-    material = ":".join([str(base_seed), *(str(part) for part in parts)]).encode()
-    return int.from_bytes(hashlib.sha256(material).digest()[:8], "little") % (2**32)
 
 
 def _set_global_determinism(seed: int) -> None:
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
-    # The default MLP/CPU path uses deterministic operations. Warn-only avoids
-    # turning a future backend mismatch into a silent, irreproducible result.
-    torch.use_deterministic_algorithms(True, warn_only=True)
+    torch.use_deterministic_algorithms(True)
 
 
 def _resolve_device(requested: str) -> torch.device:
@@ -97,7 +96,7 @@ def _model_checksum(vector: np.ndarray) -> str:
 
 
 def _sample_clients(client_ids: list[str], count: int, seed: int, round_number: int) -> list[str]:
-    rng = np.random.default_rng(_derived_seed(seed, "client-selection", round_number))
+    rng = np.random.default_rng(derived_seed(seed, "client-selection", round_number))
     selected = rng.choice(np.asarray(client_ids), size=count, replace=False).tolist()
     return sorted(str(client_id) for client_id in selected)
 
@@ -218,7 +217,7 @@ def _run_experiment(config: ExperimentConfig) -> Path:
             "tdaw-local supports execution.mode='local-research'; Flower modes use staged adapters"
         )
 
-    _set_global_determinism(config.run.seed)
+    _set_global_determinism(derived_seed(config.run.seed, "global-runtime"))
     device = _resolve_device(config.execution.device)
     run_id = str(uuid.uuid4())
     run_dir = _new_run_dir(config, run_id)
@@ -229,7 +228,8 @@ def _run_experiment(config: ExperimentConfig) -> Path:
     try:
         resolved_config, resolved_tdaw = _resolve_experiment_config(config)
         write_json(run_dir / "resolved-config.json", resolved_config)
-        write_json(run_dir / "environment.json", environment_snapshot())
+        environment = environment_snapshot()
+        write_json(run_dir / "environment.json", environment)
 
         data_started = time.perf_counter()
         bundle = load_mnist_bundle(config.data, config.run.seed)
@@ -240,7 +240,7 @@ def _run_experiment(config: ExperimentConfig) -> Path:
         malicious_clients = select_malicious_clients(
             client_ids,
             config.attack.fraction,
-            _derived_seed(config.run.seed, "malicious-selection"),
+            derived_seed(config.run.seed, "malicious-selection"),
         )
         write_json(
             run_dir / "malicious-clients.json",
@@ -268,7 +268,7 @@ def _run_experiment(config: ExperimentConfig) -> Path:
                 "malicious_client_ids": sorted(malicious_clients),
                 "partition_manifest_hash": bundle.manifest["manifest_sha256"],
                 "data_loading_ms": data_loading_ms,
-                "runtime": environment_snapshot(),
+                "runtime": environment,
             },
         )
 
@@ -334,7 +334,7 @@ def _run_experiment(config: ExperimentConfig) -> Path:
                         config.attack.label_shift,
                     )
 
-                local_seed = _derived_seed(config.run.seed, "local-train", round_number, client_id)
+                local_seed = derived_seed(config.run.seed, "local-train", round_number, client_id)
                 client_training_started = time.perf_counter()
                 honest_delta, train_metrics = train_local(
                     global_model,
@@ -352,7 +352,7 @@ def _run_experiment(config: ExperimentConfig) -> Path:
                 submitted_delta = honest_delta
                 if client_is_active_malicious and config.attack.kind != "label_flip":
                     attack_rng = np.random.default_rng(
-                        _derived_seed(config.run.seed, "attack", round_number, client_id)
+                        derived_seed(config.run.seed, "attack", round_number, client_id)
                     )
                     submitted_delta = apply_update_attack(honest_delta, config.attack, attack_rng)
                 attack_ms += (time.perf_counter() - attack_started) * 1000.0
@@ -414,7 +414,7 @@ def _run_experiment(config: ExperimentConfig) -> Path:
                     else aggregation_output.next_histories
                 )
                 if aggregation_variant == "full":
-                    previous_fingerprints.update(fingerprints)
+                    previous_fingerprints.update(aggregation_output.next_fingerprints)
                 diagnostics = aggregation_output.diagnostics
                 algorithm_timings = aggregation_output.timings
                 aggregation_backend = "rust_tdaw"
@@ -639,6 +639,8 @@ def main(argv: list[str] | None = None) -> None:
     args = _parse_args(argv)
     config = ExperimentConfig.from_file(args.config)
     run_dir = _run_experiment(config)
+    if args.event_schema is not None:
+        verify_run_artifacts(run_dir, args.event_schema)
     print(json.dumps({"status": "completed", "run_dir": str(run_dir)}, sort_keys=True))
 
 

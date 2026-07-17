@@ -123,7 +123,7 @@ run = [
 description = "Run a short local MNIST experiment in research-visible mode"
 run = [
   { task = "bridge-build" },
-  "uv run --project apps/federation --locked tdaw-local --config configs/smoke.toml",
+  "uv run --project apps/federation --locked tdaw-local --config configs/smoke.toml --event-schema schemas/event.schema.json",
 ]
 
 [tasks.run-sweep]

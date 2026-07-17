@@ -39,6 +39,141 @@ def test_invalid_attack_fraction_is_rejected() -> None:
         ExperimentConfig.from_mapping({"attack": {"fraction": 1.0}})
 
 
+@pytest.mark.parametrize(("field", "value"), [("scale", 0.0), ("gaussian_std", -1.0)])
+def test_attack_scales_must_be_positive(field: str, value: float) -> None:
+    with pytest.raises(ValueError, match=field):
+        ExperimentConfig.from_mapping({"attack": {field: value}})
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        {"unexpected": True},
+        {"run": {"unexpected": True}},
+        {"model": {"unexpected": True}},
+        {"data": {"unexpected": True}},
+        {"training": {"unexpected": True}},
+        {"aggregation": {"unexpected": True}},
+        {"attack": {"unexpected": True}},
+        {"execution": {"unexpected": True}},
+    ],
+)
+def test_unknown_python_config_keys_are_rejected(raw: dict[str, Any]) -> None:
+    with pytest.raises(ValueError, match="unexpected"):
+        ExperimentConfig.from_mapping(raw)
+
+
+def test_rust_tdaw_config_keys_remain_opaque() -> None:
+    config = ExperimentConfig.from_mapping(
+        {"aggregation": {"tdaw": {"future_rust_section": {"future_rust_key": 1}}}}
+    )
+
+    assert config.aggregation.tdaw == {"future_rust_section": {"future_rust_key": 1}}
+
+
+def test_config_sections_must_be_objects() -> None:
+    with pytest.raises(ValueError, match="training must be an object"):
+        ExperimentConfig.from_mapping({"training": 1})
+
+
+@pytest.mark.parametrize("seed", [-1, True, 1.5])
+def test_seed_must_be_a_nonnegative_integer(seed: Any) -> None:
+    with pytest.raises(ValueError, match=r"run\.seed"):
+        ExperimentConfig.from_mapping({"run": {"seed": seed}})
+
+
+@pytest.mark.parametrize(
+    ("raw", "field"),
+    [
+        ({"run": {"output_dir": ""}}, r"run\.output_dir"),
+        ({"data": {"root": "   "}}, r"data\.root"),
+        ({"execution": {"device": ""}}, r"execution\.device"),
+    ],
+)
+def test_paths_and_device_must_not_be_empty(raw: dict[str, Any], field: str) -> None:
+    with pytest.raises(ValueError, match=field):
+        ExperimentConfig.from_mapping(raw)
+
+
+@pytest.mark.parametrize("field", ["train_subset_size", "test_subset_size"])
+@pytest.mark.parametrize("value", [0, -1, True, 1.5])
+def test_optional_subset_sizes_must_be_positive_integers(field: str, value: Any) -> None:
+    with pytest.raises(ValueError, match=field):
+        ExperimentConfig.from_mapping({"data": {field: value}})
+
+
+@pytest.mark.parametrize(
+    ("section", "field"),
+    [
+        ("data", "dirichlet_alpha"),
+        ("training", "client_fraction"),
+        ("training", "learning_rate"),
+        ("aggregation", "trim_fraction"),
+        ("aggregation", "low_weight_threshold"),
+        ("attack", "fraction"),
+        ("attack", "scale"),
+        ("attack", "gaussian_std"),
+    ],
+)
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+def test_numeric_fields_must_be_finite(section: str, field: str, value: float) -> None:
+    with pytest.raises(ValueError, match=field):
+        ExperimentConfig.from_mapping({section: {field: value}})
+
+
+@pytest.mark.parametrize(
+    ("section", "field"),
+    [
+        ("run", "seed"),
+        ("model", "hidden_dim"),
+        ("data", "num_clients"),
+        ("data", "validation_size"),
+        ("data", "min_client_samples"),
+        ("training", "rounds"),
+        ("training", "local_epochs"),
+        ("training", "batch_size"),
+        ("attack", "label_shift"),
+        ("attack", "start_round"),
+        ("attack", "period"),
+        ("attack", "active_rounds"),
+    ],
+)
+def test_boolean_is_not_an_integer_config_value(section: str, field: str) -> None:
+    with pytest.raises(ValueError, match=field):
+        ExperimentConfig.from_mapping({section: {field: True}})
+
+
+@pytest.mark.parametrize(
+    ("section", "field"),
+    [
+        ("data", "dirichlet_alpha"),
+        ("training", "client_fraction"),
+        ("training", "learning_rate"),
+        ("aggregation", "trim_fraction"),
+        ("aggregation", "low_weight_threshold"),
+        ("attack", "fraction"),
+        ("attack", "scale"),
+        ("attack", "gaussian_std"),
+    ],
+)
+def test_boolean_is_not_a_numeric_config_value(section: str, field: str) -> None:
+    with pytest.raises(ValueError, match=field):
+        ExperimentConfig.from_mapping({section: {field: True}})
+
+
+@pytest.mark.parametrize(
+    ("section", "field"),
+    [
+        ("aggregation", "server_validation"),
+        ("execution", "allow_python_fallback"),
+        ("execution", "emit_stdout_events"),
+    ],
+)
+def test_boolean_fields_require_actual_booleans(section: str, field: str) -> None:
+    with pytest.raises(ValueError, match=field):
+        ExperimentConfig.from_mapping({section: {field: 1}})
+
+
 def test_all_committed_configs_label_tdaw_variants_explicitly() -> None:
     for path in sorted((REPO_ROOT / "configs").glob("*.toml")):
         with path.open("rb") as handle:

@@ -12,9 +12,22 @@ from tdaw_fl.data import DatasetBundle
 from tdaw_fl.local_sim import (
     _resolve_experiment_config,
     _run_experiment,
+    _sample_clients,
     _tdaw_state_inputs,
     _weighted_honest_mean,
 )
+
+
+def test_subset_client_selection_is_deterministic_per_round() -> None:
+    client_ids = [f"client-{index:02d}" for index in range(10)]
+
+    first = _sample_clients(client_ids, count=4, seed=123, round_number=2)
+    repeated = _sample_clients(client_ids, count=4, seed=123, round_number=2)
+    next_round = _sample_clients(client_ids, count=4, seed=123, round_number=3)
+
+    assert first == repeated
+    assert len(first) == len(set(first)) == 4
+    assert first != next_round
 
 
 def test_local_fedavg_run_writes_events_and_summary(tmp_path: Path, monkeypatch) -> None:

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import math
 import tomllib
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any, Self
 
@@ -100,7 +100,23 @@ class ExperimentConfig:
 
     @classmethod
     def from_mapping(cls, raw: dict[str, Any]) -> Self:
-        aggregation_raw = dict(raw.get("aggregation", {}))
+        if not isinstance(raw, dict):
+            raise ValueError("experiment config must be an object")
+        _reject_unknown_keys(
+            raw,
+            {"run", "model", "data", "training", "aggregation", "attack", "execution"},
+            "experiment config",
+        )
+
+        run_raw = _section_mapping(raw, "run", RunConfig)
+        model_raw = _section_mapping(raw, "model", ModelConfig)
+        data_raw = _section_mapping(raw, "data", DataConfig)
+        training_raw = _section_mapping(raw, "training", TrainingConfig)
+        aggregation_raw = _section_mapping(raw, "aggregation", AggregationConfig)
+        attack_raw = _section_mapping(raw, "attack", AttackConfig)
+        execution_raw = _section_mapping(raw, "execution", ExecutionConfig)
+
+        aggregation_raw = dict(aggregation_raw)
         if (
             aggregation_raw.get("method", "tdaw") == "tdaw"
             and aggregation_raw.get("tdaw_variant") is None
@@ -108,54 +124,99 @@ class ExperimentConfig:
             aggregation_raw["tdaw_variant"] = "full"
 
         config = cls(
-            run=RunConfig(**raw.get("run", {})),
-            model=ModelConfig(**raw.get("model", {})),
-            data=DataConfig(**raw.get("data", {})),
-            training=TrainingConfig(**raw.get("training", {})),
+            run=RunConfig(**run_raw),
+            model=ModelConfig(**model_raw),
+            data=DataConfig(**data_raw),
+            training=TrainingConfig(**training_raw),
             aggregation=AggregationConfig(**aggregation_raw),
-            attack=AttackConfig(**raw.get("attack", {})),
-            execution=ExecutionConfig(**raw.get("execution", {})),
+            attack=AttackConfig(**attack_raw),
+            execution=ExecutionConfig(**execution_raw),
         )
         config.validate()
         return config
 
     def validate(self) -> None:
-        if not self.run.name.strip():
-            raise ValueError("run.name must not be empty")
-        if self.model.kind != "mlp_mnist":
+        _require_nonempty_string(self.run.name, "run.name")
+        _require_integer(self.run.seed, "run.seed")
+        if self.run.seed < 0:
+            raise ValueError("run.seed must be non-negative")
+        _require_nonempty_string(self.run.output_dir, "run.output_dir")
+
+        if not isinstance(self.model.kind, str) or self.model.kind != "mlp_mnist":
             raise ValueError("only model.kind='mlp_mnist' is supported in the MVP")
+        _require_integer(self.model.hidden_dim, "model.hidden_dim")
         if self.model.hidden_dim <= 0:
             raise ValueError("model.hidden_dim must be positive")
+
+        _require_nonempty_string(self.data.root, "data.root")
+        _require_integer(self.data.num_clients, "data.num_clients")
         if self.data.num_clients < 2:
             raise ValueError("data.num_clients must be at least 2")
-        if self.data.partition not in {"iid", "dirichlet"}:
+        if not isinstance(self.data.partition, str) or self.data.partition not in {
+            "iid",
+            "dirichlet",
+        }:
             raise ValueError("data.partition must be 'iid' or 'dirichlet'")
-        if self.data.partition == "dirichlet" and self.data.dirichlet_alpha <= 0:
+        _require_finite_number(self.data.dirichlet_alpha, "data.dirichlet_alpha")
+        if self.data.dirichlet_alpha <= 0:
             raise ValueError("data.dirichlet_alpha must be positive")
+        _require_integer(self.data.validation_size, "data.validation_size")
         if self.data.validation_size <= 0:
             raise ValueError("data.validation_size must be positive")
+        for field_name, value in (
+            ("train_subset_size", self.data.train_subset_size),
+            ("test_subset_size", self.data.test_subset_size),
+        ):
+            if value is not None:
+                _require_integer(value, f"data.{field_name}")
+                if value <= 0:
+                    raise ValueError(f"data.{field_name} must be positive when provided")
+        _require_integer(self.data.min_client_samples, "data.min_client_samples")
         if self.data.min_client_samples <= 0:
             raise ValueError("data.min_client_samples must be positive")
-        if self.training.rounds <= 0 or self.training.local_epochs <= 0:
-            raise ValueError("training.rounds and local_epochs must be positive")
-        if self.training.batch_size <= 0 or self.training.learning_rate <= 0:
-            raise ValueError("training.batch_size and learning_rate must be positive")
+
+        _require_integer(self.training.rounds, "training.rounds")
+        if self.training.rounds <= 0:
+            raise ValueError("training.rounds must be positive")
+        _require_finite_number(self.training.client_fraction, "training.client_fraction")
         if not 0 < self.training.client_fraction <= 1:
             raise ValueError("training.client_fraction must be in (0, 1]")
-        if self.aggregation.method not in {
+        _require_integer(self.training.local_epochs, "training.local_epochs")
+        if self.training.local_epochs <= 0:
+            raise ValueError("training.local_epochs must be positive")
+        _require_integer(self.training.batch_size, "training.batch_size")
+        if self.training.batch_size <= 0:
+            raise ValueError("training.batch_size must be positive")
+        _require_finite_number(self.training.learning_rate, "training.learning_rate")
+        if self.training.learning_rate <= 0:
+            raise ValueError("training.learning_rate must be positive")
+
+        if not isinstance(self.aggregation.method, str) or self.aggregation.method not in {
             "fedavg",
             "coordinate_median",
             "trimmed_mean",
             "tdaw",
         }:
             raise ValueError("unsupported aggregation.method")
+        _require_finite_number(self.aggregation.trim_fraction, "aggregation.trim_fraction")
         if not 0 <= self.aggregation.trim_fraction < 0.5:
             raise ValueError("aggregation.trim_fraction must be in [0, 0.5)")
+        _require_boolean(self.aggregation.server_validation, "aggregation.server_validation")
+        _require_finite_number(
+            self.aggregation.low_weight_threshold,
+            "aggregation.low_weight_threshold",
+        )
         if not 0 <= self.aggregation.low_weight_threshold <= 1:
             raise ValueError("aggregation.low_weight_threshold must be in [0, 1]")
+        if not isinstance(self.aggregation.tdaw, dict):
+            raise ValueError("aggregation.tdaw must be an object")
         variant = self.aggregation.tdaw_variant
         if self.aggregation.method == "tdaw":
-            if variant not in {"full", "fingerprint_only", "temporal_ema"}:
+            if not isinstance(variant, str) or variant not in {
+                "full",
+                "fingerprint_only",
+                "temporal_ema",
+            }:
                 raise ValueError(
                     "aggregation.tdaw_variant must be 'full', 'fingerprint_only', or "
                     "'temporal_ema' when aggregation.method='tdaw'"
@@ -166,7 +227,8 @@ class ExperimentConfig:
                 self._validate_history_ablation(variant, expected_rho=None)
         elif variant is not None:
             raise ValueError("aggregation.tdaw_variant is only valid for aggregation.method='tdaw'")
-        if self.attack.kind not in {
+
+        if not isinstance(self.attack.kind, str) or self.attack.kind not in {
             "none",
             "sign_flip",
             "scaling",
@@ -174,18 +236,36 @@ class ExperimentConfig:
             "label_flip",
         }:
             raise ValueError("unsupported attack.kind")
+        _require_finite_number(self.attack.fraction, "attack.fraction")
         if not 0 <= self.attack.fraction < 1:
             raise ValueError("attack.fraction must be in [0, 1)")
+        _require_finite_number(self.attack.scale, "attack.scale")
+        if self.attack.scale <= 0:
+            raise ValueError("attack.scale must be positive")
+        _require_finite_number(self.attack.gaussian_std, "attack.gaussian_std")
+        if self.attack.gaussian_std <= 0:
+            raise ValueError("attack.gaussian_std must be positive")
+        _require_integer(self.attack.label_shift, "attack.label_shift")
+        _require_integer(self.attack.start_round, "attack.start_round")
         if self.attack.start_round < 1:
             raise ValueError("attack.start_round is 1-indexed and must be positive")
+        _require_integer(self.attack.period, "attack.period")
+        _require_integer(self.attack.active_rounds, "attack.active_rounds")
         if self.attack.period <= 0 or not 0 <= self.attack.active_rounds <= self.attack.period:
             raise ValueError("attack active_rounds must be in [0, period]")
-        if self.execution.mode not in {
+
+        if not isinstance(self.execution.mode, str) or self.execution.mode not in {
             "local-research",
             "flower-visible",
             "flower-secaggplus",
         }:
             raise ValueError("unsupported execution.mode")
+        _require_nonempty_string(self.execution.device, "execution.device")
+        _require_boolean(
+            self.execution.allow_python_fallback,
+            "execution.allow_python_fallback",
+        )
+        _require_boolean(self.execution.emit_stdout_events, "execution.emit_stdout_events")
 
     def _validate_history_ablation(self, variant: str, *, expected_rho: float | None) -> None:
         tdaw = self.aggregation.tdaw
@@ -234,6 +314,41 @@ class ExperimentConfig:
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+
+def _section_mapping(raw: dict[str, Any], section: str, config_type: type[Any]) -> dict[str, Any]:
+    value = raw.get(section, {})
+    if not isinstance(value, dict):
+        raise ValueError(f"{section} must be an object")
+    _reject_unknown_keys(value, {item.name for item in fields(config_type)}, section)
+    return value
+
+
+def _reject_unknown_keys(raw: dict[str, Any], allowed: set[str], path: str) -> None:
+    unknown = set(raw) - allowed
+    if unknown:
+        rendered = ", ".join(sorted(repr(key) for key in unknown))
+        raise ValueError(f"{path} contains unknown key(s): {rendered}")
+
+
+def _require_nonempty_string(value: object, path: str) -> None:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{path} must be a non-empty string")
+
+
+def _require_integer(value: object, path: str) -> None:
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"{path} must be an integer")
+
+
+def _require_finite_number(value: object, path: str) -> None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise ValueError(f"{path} must be a finite number")
+
+
+def _require_boolean(value: object, path: str) -> None:
+    if not isinstance(value, bool):
+        raise ValueError(f"{path} must be a boolean")
 
 
 def _required_tdaw_number(tdaw: dict[str, Any], section: str, key: str, variant: str) -> float:

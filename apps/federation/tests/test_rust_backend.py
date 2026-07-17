@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 import numpy as np
+import pytest
 
 import tdaw_fl.rust_backend as rust_backend
 from tdaw_fl.metrics import decision_metrics
@@ -82,6 +83,14 @@ def test_rust_resolves_partial_tdaw_config_before_persistence() -> None:
     assert resolved["aggregate"]["clip_factor"] == 2.0
 
 
+def test_rust_config_resolution_rejects_unknown_keys() -> None:
+    with pytest.raises(
+        ValueError,
+        match=r"unknown configuration key: aggregation\.tdaw\.scoring\.norm_weigth",
+    ):
+        resolve_tdaw_config({"scoring": {"norm_weigth": 1.0}})
+
+
 def test_simulator_ground_truth_cannot_change_bridge_outputs() -> None:
     first = _tdaw_call()
     second = _tdaw_call()
@@ -95,6 +104,63 @@ def test_simulator_ground_truth_cannot_change_bridge_outputs() -> None:
     assert all_honest != one_malicious
     assert all_honest["malicious_support"] == 0
     assert one_malicious["malicious_support"] == 1
+
+
+def test_sign_flip_receives_less_weight_through_the_rust_bridge() -> None:
+    client_ids = ["honest-a", "honest-b", "attacker"]
+    history = {
+        "trust": 0.7,
+        "last_anomaly": 0.0,
+        "anomaly_ema": 0.0,
+        "rounds_seen": 2,
+    }
+    output = aggregate_tdaw(
+        client_ids=client_ids,
+        updates=np.asarray(
+            [
+                [1.0, 1.1, 0.9, 1.0],
+                [0.9, 1.0, 1.1, 1.0],
+                [-5.0, -5.0, -5.0, -5.0],
+            ],
+            dtype=np.float64,
+        ),
+        sample_counts=[10, 10, 10],
+        reference=np.ones(4, dtype=np.float64),
+        previous_fingerprints={},
+        histories={client_id: dict(history) for client_id in client_ids},
+        validation_loss_deltas=[-0.1, -0.1, 1.0],
+        config={},
+    )
+
+    weights = {
+        str(decision["client_id"]): float(decision["normalized_weight"])
+        for decision in output.decisions
+    }
+    assert weights["attacker"] < weights["honest-a"]
+    assert weights["attacker"] < weights["honest-b"]
+
+
+def test_hard_rejected_fingerprint_is_not_returned_as_next_state() -> None:
+    prior = {
+        "trust": 0.6,
+        "last_anomaly": 0.2,
+        "anomaly_ema": 0.1,
+        "rounds_seen": 2,
+    }
+    output = aggregate_tdaw(
+        client_ids=["honest", "non-finite"],
+        updates=np.asarray([[1.0, 1.0], [float("nan"), 1.0]], dtype=np.float64),
+        sample_counts=[10, 10],
+        reference=np.ones(2, dtype=np.float64),
+        previous_fingerprints={},
+        histories={"non-finite": prior},
+        validation_loss_deltas=[0.0, None],
+        config={},
+    )
+
+    assert "non-finite" in output.fingerprints
+    assert "non-finite" not in output.next_fingerprints
+    assert output.next_histories["non-finite"] == prior
 
 
 def test_zero_innovation_ema_retains_history_across_rounds() -> None:
@@ -131,6 +197,13 @@ def test_fedavg_reports_numpy_backend() -> None:
     assert timings["python_array_conversion_us"] >= 0.0
     assert timings["aggregation_us"] >= 0.0
     assert timings["total_wall_us"] >= timings["aggregation_us"]
+
+
+def test_fedavg_rejects_non_finite_updates_before_aggregation() -> None:
+    updates = np.asarray([[1.0, 2.0], [float("nan"), 4.0]], dtype=np.float64)
+
+    with pytest.raises(ValueError, match="updates must contain only finite values"):
+        aggregate_baseline("fedavg", updates, [1, 1], 0.2, False)
 
 
 def test_coordinate_median_reports_rust_bridge_backend() -> None:

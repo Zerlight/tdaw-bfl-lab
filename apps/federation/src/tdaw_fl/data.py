@@ -14,6 +14,7 @@ from torch.utils.data import Dataset, Subset
 from torchvision import datasets, transforms
 
 from .config import DataConfig
+from .seeding import derived_seed
 
 
 @dataclass(frozen=True)
@@ -30,7 +31,10 @@ def load_mnist_bundle(config: DataConfig, seed: int) -> DatasetBundle:
     train = datasets.MNIST(root=root, train=True, download=True, transform=transform)
     test = datasets.MNIST(root=root, train=False, download=True, transform=transform)
 
-    rng = np.random.default_rng(seed)
+    split_seed = derived_seed(seed, "mnist-train-validation-split")
+    partition_seed = derived_seed(seed, "mnist-client-partition")
+    test_subset_seed = derived_seed(seed, "mnist-test-subset")
+    rng = np.random.default_rng(split_seed)
     all_train_indices = np.arange(len(train), dtype=np.int64)
     rng.shuffle(all_train_indices)
     if config.train_subset_size is not None:
@@ -51,7 +55,7 @@ def load_mnist_bundle(config: DataConfig, seed: int) -> DatasetBundle:
         method=config.partition,
         dirichlet_alpha=config.dirichlet_alpha,
         min_client_samples=config.min_client_samples,
-        seed=seed + 1,
+        seed=partition_seed,
     )
 
     clients: dict[str, Dataset[tuple[Tensor, int]]] = {}
@@ -60,7 +64,7 @@ def load_mnist_bundle(config: DataConfig, seed: int) -> DatasetBundle:
     for index, indices in enumerate(partitions):
         client_id = f"client-{index:02d}"
         clients[client_id] = Subset(train, [int(value) for value in indices])
-        histogram = np.bincount(train_targets[indices], minlength=10).astype(int).tolist()
+        histogram = _label_histogram(train_targets, indices)
         client_manifest[client_id] = {
             "sample_count": len(indices),
             "label_histogram": histogram,
@@ -69,7 +73,7 @@ def load_mnist_bundle(config: DataConfig, seed: int) -> DatasetBundle:
 
     test_indices = np.arange(len(test), dtype=np.int64)
     if config.test_subset_size is not None:
-        test_rng = np.random.default_rng(seed + 2)
+        test_rng = np.random.default_rng(test_subset_seed)
         test_rng.shuffle(test_indices)
         test_indices = test_indices[: config.test_subset_size]
 
@@ -77,10 +81,16 @@ def load_mnist_bundle(config: DataConfig, seed: int) -> DatasetBundle:
         "schema_version": "1.0.0",
         "dataset": "MNIST",
         "seed": seed,
+        "seed_streams": {
+            "train_validation_split": split_seed,
+            "client_partition": partition_seed,
+            "test_subset": test_subset_seed,
+        },
         "partition": config.partition,
         "dirichlet_alpha": config.dirichlet_alpha,
         "validation_size": len(validation_indices),
         "validation_indices_sha256": _hash_indices(validation_indices),
+        "validation_label_histogram": _label_histogram(train_targets, validation_indices),
         "client_pool_size": len(client_pool_indices),
         "client_pool_indices_sha256": _hash_indices(client_pool_indices),
         "test_size": len(test_indices),
@@ -158,3 +168,7 @@ def _repair_small_partitions(
 def _hash_indices(indices: np.ndarray) -> str:
     normalized = np.ascontiguousarray(indices, dtype=np.int64)
     return hashlib.sha256(normalized.tobytes()).hexdigest()
+
+
+def _label_histogram(labels: np.ndarray, indices: np.ndarray) -> list[int]:
+    return np.bincount(labels[indices], minlength=10).astype(int).tolist()

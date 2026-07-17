@@ -37,13 +37,17 @@ def apply_update_attack(
         case "none" | "label_flip":
             return update.copy()
         case "sign_flip":
+            if not np.isfinite(config.scale) or config.scale <= 0:
+                raise ValueError("sign-flip scale must be finite and positive")
             return np.ascontiguousarray(-config.scale * update)
         case "scaling":
+            if not np.isfinite(config.scale) or config.scale <= 0:
+                raise ValueError("scaling attack scale must be finite and positive")
             return np.ascontiguousarray(config.scale * update)
         case "gaussian":
             scale = config.gaussian_std
-            if scale <= 0:
-                scale = float(np.std(update)) or 1.0
+            if not np.isfinite(scale) or scale <= 0:
+                raise ValueError("gaussian_std must be finite and positive")
             return np.ascontiguousarray(rng.normal(0.0, scale, size=update.shape))
         case _:
             raise ValueError(f"unsupported update attack: {config.kind}")

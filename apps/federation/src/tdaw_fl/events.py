@@ -17,6 +17,8 @@ from typing import Any
 
 import numpy as np
 
+_REPO_ROOT = Path(__file__).resolve().parents[4]
+
 
 @dataclass
 class EventWriter:
@@ -44,7 +46,7 @@ class EventWriter:
             "round": round_number,
             "payload": to_jsonable(payload),
         }
-        line = json.dumps(event, sort_keys=True, separators=(",", ":"))
+        line = json.dumps(event, sort_keys=True, separators=(",", ":"), allow_nan=False)
         self._handle.write(line + "\n")
         if self.emit_stdout:
             print(line, flush=True)
@@ -53,12 +55,15 @@ class EventWriter:
 
 def write_json(path: Path, value: Any) -> None:
     path.write_text(
-        json.dumps(to_jsonable(value), indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        json.dumps(to_jsonable(value), indent=2, sort_keys=True, allow_nan=False) + "\n",
+        encoding="utf-8",
     )
 
 
 def hash_json(value: Any) -> str:
-    encoded = json.dumps(to_jsonable(value), sort_keys=True, separators=(",", ":")).encode()
+    encoded = json.dumps(
+        to_jsonable(value), sort_keys=True, separators=(",", ":"), allow_nan=False
+    ).encode()
     return hashlib.sha256(encoded).hexdigest()
 
 
@@ -82,6 +87,7 @@ def environment_snapshot() -> dict[str, Any]:
         "packages": packages,
         "tdaw_py": rust_extension,
         "git_commit": _git_commit(),
+        "git_dirty": _git_dirty(),
     }
 
 
@@ -99,15 +105,26 @@ def to_jsonable(value: Any) -> Any:
     return value
 
 
-def _git_commit() -> str | None:
+def _git_commit() -> str:
+    return _git_output("rev-parse", "HEAD")
+
+
+def _git_dirty() -> bool:
+    return bool(_git_output("status", "--porcelain"))
+
+
+def _git_output(*args: str) -> str:
     try:
         result = subprocess.run(
-            ["git", "rev-parse", "HEAD"],
+            ["git", "-C", str(_REPO_ROOT), *args],
             check=True,
             capture_output=True,
             text=True,
             timeout=2,
         )
-    except (FileNotFoundError, subprocess.SubprocessError):
-        return None
-    return result.stdout.strip() or None
+    except (FileNotFoundError, subprocess.SubprocessError) as error:
+        raise RuntimeError(f"unable to record Git provenance for {_REPO_ROOT}") from error
+    output = result.stdout.strip()
+    if not output and args == ("rev-parse", "HEAD"):
+        raise RuntimeError(f"Git returned an empty commit for {_REPO_ROOT}")
+    return output

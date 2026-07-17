@@ -125,8 +125,8 @@
       "properties": {
         "kind": { "enum": ["none", "sign_flip", "scaling", "gaussian", "label_flip"] },
         "fraction": { "type": "number", "minimum": 0, "exclusiveMaximum": 1 },
-        "scale": { "type": "number" },
-        "gaussian_std": { "type": "number", "minimum": 0 },
+        "scale": { "type": "number", "exclusiveMinimum": 0 },
+        "gaussian_std": { "type": "number", "exclusiveMinimum": 0 },
         "label_shift": { "type": "integer" },
         "start_round": { "type": "integer", "minimum": 1 },
         "period": { "type": "integer", "minimum": 1 },
