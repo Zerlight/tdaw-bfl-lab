@@ -9,21 +9,21 @@ from torch.utils.data import TensorDataset
 
 from tdaw_fl.config import ExperimentConfig
 from tdaw_fl.data import DatasetBundle
-from tdaw_fl.local_sim import (
-    _resolve_experiment_config,
-    _run_experiment,
-    _sample_clients,
-    _tdaw_state_inputs,
-    _weighted_honest_mean,
+from tdaw_fl.experiment import (
+    resolve_experiment_config,
+    sample_clients,
+    weighted_honest_mean,
 )
+from tdaw_fl.local_sim import _run_experiment
+from tdaw_fl.visible import _tdaw_state_inputs
 
 
 def test_subset_client_selection_is_deterministic_per_round() -> None:
     client_ids = [f"client-{index:02d}" for index in range(10)]
 
-    first = _sample_clients(client_ids, count=4, seed=123, round_number=2)
-    repeated = _sample_clients(client_ids, count=4, seed=123, round_number=2)
-    next_round = _sample_clients(client_ids, count=4, seed=123, round_number=3)
+    first = sample_clients(client_ids, count=4, seed=123, round_number=2)
+    repeated = sample_clients(client_ids, count=4, seed=123, round_number=2)
+    next_round = sample_clients(client_ids, count=4, seed=123, round_number=3)
 
     assert first == repeated
     assert len(first) == len(set(first)) == 4
@@ -125,7 +125,7 @@ def test_resolved_experiment_config_expands_authoritative_rust_defaults() -> Non
         }
     )
 
-    resolved, resolved_tdaw = _resolve_experiment_config(config)
+    resolved, resolved_tdaw = resolve_experiment_config(config)
 
     assert config.aggregation.tdaw == {"temporal": {"rho": 0.6}}
     assert resolved_tdaw["temporal"]["rho"] == 0.6
@@ -137,7 +137,7 @@ def test_resolved_experiment_config_expands_authoritative_rust_defaults() -> Non
 def test_oracle_is_sample_weighted_over_currently_honest_submissions() -> None:
     updates = np.asarray([[1.0, 0.0], [3.0, 4.0], [100.0, 100.0]], dtype=np.float64)
 
-    oracle = _weighted_honest_mean(
+    oracle = weighted_honest_mean(
         ["honest-a", "honest-b", "attacker"],
         updates,
         [1, 3, 20],
@@ -147,7 +147,7 @@ def test_oracle_is_sample_weighted_over_currently_honest_submissions() -> None:
     assert oracle is not None
     np.testing.assert_allclose(oracle, np.asarray([2.5, 3.0]))
     assert (
-        _weighted_honest_mean(
+        weighted_honest_mean(
             ["attacker"],
             updates[2:],
             [20],

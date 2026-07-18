@@ -30,6 +30,18 @@ dev = [
 [tool.hatch.build.targets.wheel]
 packages = ["src/tdaw_fl"]
 
+[tool.flwr.app]
+publisher = "tdaw-lab"
+fab-format-version = 1
+flwr-version-target = "1.32.1"
+
+[tool.flwr.app.components]
+serverapp = "tdaw_fl.flower.server_app:app"
+clientapp = "tdaw_fl.flower.client_app:app"
+
+[tool.flwr.app.config]
+project-run-id = "00000000-0000-0000-0000-000000000000"
+
 [tool.pytest.ini_options]
 addopts = "-q"
 testpaths = ["tests"]

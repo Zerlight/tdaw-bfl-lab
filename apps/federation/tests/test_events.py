@@ -24,3 +24,21 @@ def test_environment_snapshot_records_repository_git_state() -> None:
 
     assert re.fullmatch(r"[0-9a-f]{40}", snapshot["git_commit"])
     assert isinstance(snapshot["git_dirty"], bool)
+
+
+def test_environment_snapshot_accepts_strict_container_build_provenance(monkeypatch) -> None:
+    monkeypatch.setenv("TDAW_GIT_COMMIT", "a" * 40)
+    monkeypatch.setenv("TDAW_GIT_DIRTY", "false")
+
+    snapshot = environment_snapshot()
+
+    assert snapshot["git_commit"] == "a" * 40
+    assert snapshot["git_dirty"] is False
+
+
+def test_environment_snapshot_rejects_invalid_container_build_provenance(monkeypatch) -> None:
+    monkeypatch.setenv("TDAW_GIT_COMMIT", "not-a-commit")
+    monkeypatch.setenv("TDAW_GIT_DIRTY", "false")
+
+    with pytest.raises(RuntimeError, match="TDAW_GIT_COMMIT"):
+        environment_snapshot()

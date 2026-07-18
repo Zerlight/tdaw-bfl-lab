@@ -6,7 +6,9 @@ import hashlib
 import importlib
 import importlib.metadata
 import json
+import os
 import platform
+import re
 import subprocess
 import sys
 import uuid
@@ -18,6 +20,8 @@ from typing import Any
 import numpy as np
 
 _REPO_ROOT = Path(__file__).resolve().parents[4]
+_GIT_COMMIT_ENV = "TDAW_GIT_COMMIT"
+_GIT_DIRTY_ENV = "TDAW_GIT_DIRTY"
 
 
 @dataclass
@@ -106,10 +110,20 @@ def to_jsonable(value: Any) -> Any:
 
 
 def _git_commit() -> str:
+    configured = os.environ.get(_GIT_COMMIT_ENV)
+    if configured is not None:
+        if re.fullmatch(r"[0-9a-f]{40}", configured) is None:
+            raise RuntimeError(f"{_GIT_COMMIT_ENV} must be a 40-character lowercase Git commit")
+        return configured
     return _git_output("rev-parse", "HEAD")
 
 
 def _git_dirty() -> bool:
+    configured = os.environ.get(_GIT_DIRTY_ENV)
+    if configured is not None:
+        if configured not in {"true", "false"}:
+            raise RuntimeError(f"{_GIT_DIRTY_ENV} must be 'true' or 'false'")
+        return configured == "true"
     return bool(_git_output("status", "--porcelain"))
 
 

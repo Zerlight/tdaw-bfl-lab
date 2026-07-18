@@ -8,9 +8,7 @@ weighting can be studied before introducing Flower or secure aggregation.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
-import random
 import re
 import time
 import traceback
@@ -22,7 +20,6 @@ from pathlib import Path
 from typing import Any, cast
 
 import numpy as np
-import torch
 
 from .artifacts import verify_run_artifacts
 from .attacks import (
@@ -34,6 +31,16 @@ from .attacks import (
 from .config import ExperimentConfig
 from .data import load_mnist_bundle
 from .events import EventWriter, environment_snapshot, hash_json, write_json
+from .experiment import (
+    algorithm_timing_ms,
+    model_checksum,
+    resolve_device,
+    resolve_experiment_config,
+    round_summary,
+    sample_clients,
+    set_global_determinism,
+    weighted_honest_mean,
+)
 from .metrics import decision_metrics, l2_distance
 from .model import (
     build_model,
@@ -43,13 +50,8 @@ from .model import (
     model_vector,
     train_local,
 )
-from .rust_backend import (
-    AggregationOutput,
-    aggregate_baseline,
-    aggregate_tdaw,
-    resolve_tdaw_config,
-)
 from .seeding import derived_seed
+from .visible import VisibleAggregationSession
 
 
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -64,22 +66,6 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def _set_global_determinism(seed: int) -> None:
-    random.seed(seed)
-    np.random.seed(seed)
-    torch.manual_seed(seed)
-    torch.use_deterministic_algorithms(True)
-
-
-def _resolve_device(requested: str) -> torch.device:
-    normalized = requested.strip().lower()
-    if normalized == "auto":
-        return torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    if normalized.startswith("cuda") and not torch.cuda.is_available():
-        raise RuntimeError("CUDA was requested but torch.cuda.is_available() is false")
-    return torch.device(normalized)
-
-
 def _safe_slug(value: str) -> str:
     slug = re.sub(r"[^a-zA-Z0-9._-]+", "-", value.strip()).strip("-.")
     return slug or "tdaw-run"
@@ -90,135 +76,14 @@ def _new_run_dir(config: ExperimentConfig, run_id: str) -> Path:
     return Path(config.run.output_dir) / f"{_safe_slug(config.run.name)}-{timestamp}-{run_id[:8]}"
 
 
-def _model_checksum(vector: np.ndarray) -> str:
-    normalized = np.ascontiguousarray(vector, dtype=np.float64)
-    return hashlib.sha256(normalized.tobytes()).hexdigest()
-
-
-def _sample_clients(client_ids: list[str], count: int, seed: int, round_number: int) -> list[str]:
-    rng = np.random.default_rng(derived_seed(seed, "client-selection", round_number))
-    selected = rng.choice(np.asarray(client_ids), size=count, replace=False).tolist()
-    return sorted(str(client_id) for client_id in selected)
-
-
-def _baseline_decisions(
-    raw_decisions: list[dict[str, Any]], client_ids: list[str], method: str
-) -> list[dict[str, Any]]:
-    decisions: list[dict[str, Any]] = []
-    for index, decision in enumerate(raw_decisions):
-        remapped = dict(decision)
-        remapped["client_id"] = client_ids[index]
-        if method in {"coordinate_median", "trimmed_mean"}:
-            remapped["reason_codes"] = ["baseline_has_no_explicit_client_contribution"]
-            remapped["raw_weight"] = 0.0
-            remapped["normalized_weight"] = 0.0
-            remapped["weight_is_defined"] = False
-        else:
-            remapped["weight_is_defined"] = True
-        decisions.append(remapped)
-    return decisions
-
-
-def _tdaw_state_inputs(
-    variant: str,
-    previous_fingerprints: dict[str, dict[str, Any]],
-    histories: dict[str, dict[str, Any]],
-) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
-    if variant == "fingerprint_only":
-        return {}, {}
-    if variant == "temporal_ema":
-        return {}, histories
-    return previous_fingerprints, histories
-
-
-def _algorithm_timing_ms(method: str, timings: dict[str, Any]) -> dict[str, float]:
-    if method != "tdaw":
-        return {
-            "python_array_conversion": float(timings["python_array_conversion_us"]) / 1000.0,
-            "baseline_aggregation": float(timings["aggregation_us"]) / 1000.0,
-            "baseline_total_wall": float(timings["total_wall_us"]) / 1000.0,
-        }
-    return {
-        "python_array_conversion": float(timings["python_array_conversion_us"]) / 1000.0,
-        "python_input_json_serialization": float(timings["input_json_serialization_us"]) / 1000.0,
-        "python_output_json_deserialization": float(timings["output_json_deserialization_us"])
-        / 1000.0,
-        "bridge_call_wall": float(timings["bridge_call_us"]) / 1000.0,
-        "bridge_total_wall": float(timings["total_bridge_wall_us"]) / 1000.0,
-        "rust_input_copy": float(timings["input_copy_us"]) / 1000.0,
-        "rust_input_json_deserialization": float(timings["input_json_deserialization_us"]) / 1000.0,
-        "rust_fingerprinting": float(timings["fingerprint_us"]) / 1000.0,
-        "rust_scoring_weighting": float(timings["scoring_us"]) / 1000.0,
-        "rust_aggregation": float(timings["aggregation_us"]) / 1000.0,
-        "rust_output_array_conversion": float(timings["output_array_conversion_us"]) / 1000.0,
-        "rust_output_json_serialization": float(timings["output_json_serialization_us"]) / 1000.0,
-    }
-
-
-def _weighted_honest_mean(
-    client_ids: list[str], updates: np.ndarray, sample_counts: list[int], malicious: set[str]
-) -> np.ndarray | None:
-    honest_indices = [
-        index for index, client_id in enumerate(client_ids) if client_id not in malicious
-    ]
-    if not honest_indices:
-        return None
-    honest_updates = updates[honest_indices]
-    honest_counts = np.asarray([sample_counts[index] for index in honest_indices], dtype=np.float64)
-    honest_counts /= honest_counts.sum()
-    return np.ascontiguousarray(honest_counts @ honest_updates, dtype=np.float64)
-
-
-def _round_summary(
-    *,
-    round_number: int,
-    test_loss: float,
-    test_accuracy: float,
-    validation_loss: float | None,
-    diagnostics: dict[str, Any],
-    detector: dict[str, Any],
-    timing_ms: dict[str, float],
-    oracle_distance: float | None,
-    approximate_communication_bytes: int,
-    aggregation_variant: str | None,
-    aggregation_backend: str,
-) -> dict[str, Any]:
-    return {
-        "round": round_number,
-        "test_loss": test_loss,
-        "test_accuracy": test_accuracy,
-        "validation_loss": validation_loss,
-        "accepted_client_count": diagnostics.get("accepted_client_count"),
-        "aggregate_l2_norm": diagnostics.get("aggregate_l2_norm"),
-        "clipping_radius": diagnostics.get("clipping_radius"),
-        "oracle_honest_mean_distance": oracle_distance,
-        "approximate_communication_bytes": approximate_communication_bytes,
-        "aggregation_variant": aggregation_variant,
-        "aggregation_backend": aggregation_backend,
-        "detector": detector,
-        "timing_ms": timing_ms,
-    }
-
-
-def _resolve_experiment_config(
-    config: ExperimentConfig,
-) -> tuple[dict[str, Any], dict[str, Any]]:
-    resolved = config.to_dict()
-    resolved_tdaw = dict(config.aggregation.tdaw)
-    if config.aggregation.method == "tdaw":
-        resolved_tdaw = resolve_tdaw_config(config.aggregation.tdaw)
-        cast(dict[str, Any], resolved["aggregation"])["tdaw"] = resolved_tdaw
-    return resolved, resolved_tdaw
-
-
 def _run_experiment(config: ExperimentConfig) -> Path:
     if config.execution.mode != "local-research":
         raise ValueError(
             "tdaw-local supports execution.mode='local-research'; Flower modes use staged adapters"
         )
 
-    _set_global_determinism(derived_seed(config.run.seed, "global-runtime"))
-    device = _resolve_device(config.execution.device)
+    set_global_determinism(derived_seed(config.run.seed, "global-runtime"))
+    device = resolve_device(config.execution.device)
     run_id = str(uuid.uuid4())
     run_dir = _new_run_dir(config, run_id)
     writer = EventWriter(run_id, run_dir, emit_stdout=config.execution.emit_stdout_events)
@@ -226,7 +91,7 @@ def _run_experiment(config: ExperimentConfig) -> Path:
     summary_path = run_dir / "summary.json"
 
     try:
-        resolved_config, resolved_tdaw = _resolve_experiment_config(config)
+        resolved_config, resolved_tdaw = resolve_experiment_config(config)
         write_json(run_dir / "resolved-config.json", resolved_config)
         environment = environment_snapshot()
         write_json(run_dir / "environment.json", environment)
@@ -272,15 +137,18 @@ def _run_experiment(config: ExperimentConfig) -> Path:
             },
         )
 
-        previous_fingerprints: dict[str, dict[str, Any]] = {}
-        histories: dict[str, dict[str, Any]] = {}
-        reference_update: np.ndarray | None = None
+        aggregation_session = VisibleAggregationSession(
+            run_id=run_id,
+            aggregation=config.aggregation,
+            resolved_tdaw=resolved_tdaw,
+            allow_python_fallback=config.execution.allow_python_fallback,
+        )
         round_summaries: list[dict[str, Any]] = []
         best_accuracy = 0.0
 
         for round_number in range(1, config.training.rounds + 1):
             round_started = time.perf_counter()
-            selected_ids = _sample_clients(
+            selected_ids = sample_clients(
                 client_ids,
                 config.clients_per_round,
                 config.run.seed,
@@ -292,7 +160,7 @@ def _run_experiment(config: ExperimentConfig) -> Path:
                 round_number,
                 {
                     "selected_client_ids": selected_ids,
-                    "global_model_checksum": _model_checksum(base_vector),
+                    "global_model_checksum": model_checksum(base_vector),
                     "learning_rate": config.training.learning_rate,
                     "local_epochs": config.training.local_epochs,
                 },
@@ -385,69 +253,20 @@ def _run_experiment(config: ExperimentConfig) -> Path:
 
             update_matrix = np.ascontiguousarray(np.stack(updates), dtype=np.float64)
             aggregation_started = time.perf_counter()
-            aggregation_output: AggregationOutput | None = None
-            if config.aggregation.method == "tdaw":
-                aggregation_variant = config.aggregation.tdaw_variant
-                if aggregation_variant is None:
-                    raise RuntimeError("validated TDAW config is missing aggregation.tdaw_variant")
-                round_fingerprints, round_histories = _tdaw_state_inputs(
-                    aggregation_variant,
-                    previous_fingerprints,
-                    histories,
-                )
-                aggregation_output = aggregate_tdaw(
-                    client_ids=selected_ids,
-                    updates=update_matrix,
-                    sample_counts=sample_counts,
-                    reference=reference_update,
-                    previous_fingerprints=round_fingerprints,
-                    histories=round_histories,
-                    validation_loss_deltas=validation_loss_deltas,
-                    config=resolved_tdaw,
-                )
-                aggregate_delta = aggregation_output.aggregate
-                decisions = aggregation_output.decisions
-                fingerprints = aggregation_output.fingerprints
-                histories = (
-                    {}
-                    if aggregation_variant == "fingerprint_only"
-                    else aggregation_output.next_histories
-                )
-                if aggregation_variant == "full":
-                    previous_fingerprints.update(aggregation_output.next_fingerprints)
-                diagnostics = aggregation_output.diagnostics
-                algorithm_timings = aggregation_output.timings
-                aggregation_backend = "rust_tdaw"
-                used_fallback = any(
-                    "fallback_keep_best" in decision.get("reason_codes", [])
-                    for decision in decisions
-                )
-            else:
-                aggregation_variant = None
-                aggregate_delta, raw_decisions, baseline_timings = aggregate_baseline(
-                    config.aggregation.method,
-                    update_matrix,
-                    sample_counts,
-                    config.aggregation.trim_fraction,
-                    config.execution.allow_python_fallback,
-                )
-                decisions = _baseline_decisions(
-                    raw_decisions,
-                    selected_ids,
-                    config.aggregation.method,
-                )
-                fingerprints = {}
-                diagnostics = {
-                    "accepted_client_count": len(selected_ids),
-                    "aggregate_l2_norm": float(np.linalg.norm(aggregate_delta)),
-                    "clipping_radius": None,
-                    "clipped_client_ids": [],
-                    "baseline": config.aggregation.method,
-                    "explicit_client_weights": config.aggregation.method == "fedavg",
-                }
-                algorithm_timings = baseline_timings
-                aggregation_backend = str(baseline_timings["backend"])
-                used_fallback = False
+            aggregation_output = aggregation_session.aggregate(
+                client_ids=selected_ids,
+                updates=update_matrix,
+                sample_counts=sample_counts,
+                validation_loss_deltas=validation_loss_deltas,
+            )
+            aggregate_delta = aggregation_output.aggregate
+            decisions = aggregation_output.decisions
+            fingerprints = aggregation_output.fingerprints
+            diagnostics = aggregation_output.diagnostics
+            algorithm_timings = aggregation_output.timings
+            aggregation_variant = aggregation_output.aggregation_variant
+            aggregation_backend = aggregation_output.aggregation_backend
+            used_fallback = aggregation_output.used_fallback
             aggregation_wall_ms = (time.perf_counter() - aggregation_started) * 1000.0
 
             load_model_vector(global_model, base_vector + aggregate_delta, device)
@@ -492,7 +311,7 @@ def _run_experiment(config: ExperimentConfig) -> Path:
                 active_malicious_clients,
                 config.aggregation.low_weight_threshold,
             )
-            oracle = _weighted_honest_mean(
+            oracle = weighted_honest_mean(
                 selected_ids,
                 update_matrix,
                 sample_counts,
@@ -511,7 +330,7 @@ def _run_experiment(config: ExperimentConfig) -> Path:
                 "server_validation": server_validation_ms,
                 "aggregation_wall": aggregation_wall_ms,
                 "test_evaluation": test_evaluation_ms,
-                **_algorithm_timing_ms(config.aggregation.method, algorithm_timings),
+                **algorithm_timing_ms(config.aggregation.method, algorithm_timings),
             }
             timing_ms["round_wall"] = (time.perf_counter() - round_started) * 1000.0
 
@@ -557,7 +376,7 @@ def _run_experiment(config: ExperimentConfig) -> Path:
                 )
 
             round_summaries.append(
-                _round_summary(
+                round_summary(
                     round_number=round_number,
                     test_loss=evaluation.loss,
                     test_accuracy=evaluation.accuracy,
@@ -571,8 +390,6 @@ def _run_experiment(config: ExperimentConfig) -> Path:
                     aggregation_backend=aggregation_backend,
                 )
             )
-            reference_update = np.ascontiguousarray(aggregate_delta, dtype=np.float64)
-
         total_duration_ms = (time.perf_counter() - started) * 1000.0
         final_round = round_summaries[-1]
         summary = {
