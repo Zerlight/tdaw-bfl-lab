@@ -15,13 +15,13 @@ The versions in `mise.toml` and package manifests are a reproducible starting po
 
 - The initial manifest targets Flower 1.32.1 and Python 3.13.
 - Flower's Strategy abstraction supports custom client sampling, instructions, update/metric aggregation, and evaluation.
-- Use a fresh official PyTorch quickstart to confirm the exact current `ClientApp`/`ServerApp` API before implementing the adapter.
+- The Phase 4 adapter follows the current Flower 1.32.x PyTorch quickstart and Deployment Runtime APIs; its focused equivalence test must pass before Compose is used as an experiment condition.
 - Flower simulations use Ray. Linux/macOS are the preferred environments; on Windows, use WSL2 unless the current Flower/Ray docs clearly support the intended native setup. The recommended multi-container path uses Flower's Deployment Runtime, not the Ray simulation runtime.
-- Run the deployment comparison as long-lived Docker Compose infrastructure: one SuperLink and one explicitly configured SuperNode per logical client. Pin Flower images to the same verified version as the Python dependency.
-- Use `subprocess` isolation for the primary workshop profile: the SuperLink and every SuperNode auto-start a SuperExec in the same container environment. Keep a full `process` profile with one external server-side SuperExec and one external client-side SuperExec per SuperNode as an explicitly measured condition.
-- Map server-observed `Message.metadata.src_node_id` through the run's deployment/partition mapping to a manifest-derived logical client ID. Reject unknown, duplicate, or remapped identities; do not trust client-reported IDs or Compose replica numbering. Reconfirm the exact metadata field against the pinned Flower API while implementing.
+- Run the deployment comparison as long-lived Docker Compose infrastructure: one SuperLink and one explicitly configured SuperNode per logical client. The Phase 4 images use Flower 1.32.1/Python 3.13/Ubuntu 24.04 tags pinned to their multi-architecture manifest digests; see `deploy/flower/`.
+- Use explicit `subprocess` isolation for the workshop profile: the SuperLink and every SuperNode auto-start the app process in the same container environment. Phase 4 deliberately does not ship a full external `process` profile; if added later, measure it as a separate condition.
+- Flower's server-side node listing does not expose SuperNode `node-config`. Bind server-observed `Message.metadata.src_node_id` to a manifest partition out of band using TLS, one CLI-registered P-384 key per explicit SuperNode, and persistent SuperLink state. Store IDs as decimal strings in JSON, validate and convert once at the Python boundary, and reject unknown, duplicate, or remapped identities. Do not trust client-reported IDs, metrics, container names, or Compose ordinals.
 - Scope TDAW history by project `run_id` plus logical client ID. Record `flower_run_id` separately for orchestration reconciliation.
-- Give PostgreSQL credentials only to the Rust control API. Give the local runner/ServerApp only its unique artifact path; training nodes get neither. The control API submits/cancels runs against the SuperLink and never receives the Docker Engine socket.
+- Give PostgreSQL credentials only to the Rust control API. It writes a server-only run-registry entry containing the ServerApp's explicit absolute artifact path; the SuperLink mounts the registry read-only and artifact root read-write, while training nodes mount neither. The control API submits/cancels runs against the existing SuperLink and never receives the Docker Engine socket.
 - Flower SecAgg+ uses a server workflow plus a client mod and reveals only the aggregate. It is a distinct experiment mode.
 
 Official references:
@@ -31,7 +31,10 @@ Official references:
 - https://flower.ai/docs/framework/tutorial-quickstart-pytorch.html
 - https://flower.ai/docs/framework/docker/tutorial-quickstart-docker-compose.html
 - https://flower.ai/docs/framework/docker/run-as-subprocess.html
-- https://flower.ai/docs/framework/docker/tutorial-deploy-on-multiple-machines.html
+- https://flower.ai/docs/framework/how-to-run-flower-with-deployment-engine.html
+- https://flower.ai/docs/framework/how-to-authenticate-supernodes.html
+- https://flower.ai/docs/framework/docker/enable-tls.html
+- https://flower.ai/docs/framework/how-to-use-cli-json-output.html
 - https://flower.ai/docs/framework/explanation-ref-secure-aggregation-protocols.html
 - https://flower.ai/docs/examples/flower-secure-aggregation.html
 

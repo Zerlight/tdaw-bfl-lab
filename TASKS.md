@@ -24,15 +24,16 @@ Status markers: `[ ]` not started, `[-]` in progress, `[x]` complete. `P0`, `P1`
 
 ## Priority P1 — Flower visible-update mode
 
-- [ ] Generate a fresh official Flower PyTorch quickstart in a temporary directory and port its current `ClientApp`/`ServerApp` conventions into `apps/federation/src/tdaw_fl/flower/`.
-- [ ] Keep local training and attack functions shared with the local simulator.
-- [ ] Implement a custom strategy that receives individual `ArrayRecord` updates and delegates decisions to Rust.
-- [ ] Confirm local-process and Flower-visible runs produce equivalent aggregate updates on a synthetic deterministic round.
-- [ ] Add a long-lived Docker Compose federation with a pinned SuperLink and one explicitly configured SuperNode per logical client; derive stable zero-padded `client-00`-style IDs from SuperNode `node-config` `partition-id` and each run's materialized partition manifest.
-- [ ] Use Flower `subprocess` isolation by default; keep a full optional `process` profile with one external server-side SuperExec and one external client-side SuperExec per SuperNode.
-- [ ] Resolve server-observed `Message.metadata.src_node_id` through the run's deployment/partition mapping to a logical `client_id`; fail on unknown, duplicate, or remapped identities and scope TDAW history by project `run_id`.
-- [ ] Give PostgreSQL credentials only to the Rust control API; give the local runner/ServerApp only its unique artifact path and keep both away from training-node containers.
-- [ ] Document platform constraints, especially Ray/WSL considerations.
+- [x] Generate a fresh official Flower PyTorch quickstart in a temporary directory and port its current `ClientApp`/`ServerApp` conventions into `apps/federation/src/tdaw_fl/flower/`.
+- [x] Keep local training and attack functions shared with the local simulator.
+- [x] Implement a custom strategy that receives individual `ArrayRecord` updates and delegates decisions to Rust.
+- [x] Confirm local-process and Flower-visible runs produce equivalent aggregate updates on a synthetic deterministic round.
+- [x] Add a long-lived Docker Compose federation with a pinned SuperLink and one explicitly configured SuperNode per logical client; derive stable zero-padded `client-00`-style IDs from the provisioned `node-config` partition and run-scoped transport manifest.
+- [-] Use Flower `subprocess` isolation by default. The default profile is complete; the optional external `process` profile is deliberately deferred and must be measured as a separate condition if added.
+- [x] Resolve server-observed `Message.metadata.src_node_id` through the run's deployment/partition mapping to a logical `client_id`; fail on unknown, duplicate, or remapped identities and scope TDAW history by project `run_id`.
+- [x] Give PostgreSQL credentials only to the Rust control API; give the local runner/ServerApp only its unique artifact path and keep both away from training-node containers.
+- [x] Document platform constraints, especially Ray/WSL considerations.
+- [ ] Select a repository license, declare it in `apps/federation/pyproject.toml`, and include its text as `apps/federation/LICENSE` or `LICENSE.md` so Flower FAB format 1 can package the app; then complete one real authenticated Compose run through the Phase 5 control-plane submission boundary.
 
 ## Priority P1 — control API and dashboard
 

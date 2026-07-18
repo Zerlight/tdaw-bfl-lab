@@ -114,6 +114,8 @@ Tasks:
 8. Use Flower `subprocess` isolation by default; add a full optional `process` profile with one external server-side SuperExec and one external client-side SuperExec per SuperNode.
 9. Resolve server-observed `Message.metadata.src_node_id` through the run's deployment/partition mapping, reject unknown/duplicate/remapped identities, and scope TDAW history by project `run_id`.
 
+Implementation status (July 2026): the visible-update adapter, shared runtime, synthetic equivalence proof, in-process Flower smoke, and default five-SuperNode `subprocess` Compose profile are implemented. CPU-only images build and all six services become healthy. The optional external `process` profile is deferred because the workshop prompt requires the default profile only. A real Deployment Runtime app submission additionally requires the repository to select a license, declare it in `apps/federation/pyproject.toml`, and include the mandated license file in the Flower app root; do not downgrade the FAB format or invent a license to bypass that decision.
+
 Acceptance:
 
 - a synthetic round produces the same aggregate in local and Flower-visible modes;

@@ -38,3 +38,5 @@ runs/
 # Secrets
 .env
 .env.local
+/deploy/flower/secrets/*
+!/deploy/flower/secrets/README.md

@@ -1,0 +1,143 @@
+name: tdaw-flower-visible
+
+x-flower-healthcheck: &flower-healthcheck
+  test:
+    - CMD
+    - python
+    - -c
+    - >-
+      import grpc;
+      from grpc_health.v1 import health_pb2, health_pb2_grpc;
+      response = health_pb2_grpc.HealthStub(grpc.insecure_channel("127.0.0.1:8080")).Check(health_pb2.HealthCheckRequest(), timeout=2);
+      raise SystemExit(0 if response.status == health_pb2.HealthCheckResponse.SERVING else 1)
+  interval: 10s
+  timeout: 3s
+  retries: 12
+  start_period: 20s
+
+x-supernode: &supernode
+  build:
+    context: ../..
+    dockerfile: deploy/flower/supernode.Dockerfile
+    args:
+      TDAW_GIT_COMMIT: ${TDAW_GIT_COMMIT:?export the 40-character lowercase Git commit}
+      TDAW_GIT_DIRTY: ${TDAW_GIT_DIRTY:?export true or false}
+  image: tdaw/flower-supernode:1.32.1
+  environment:
+    TDAW_GIT_COMMIT: ${TDAW_GIT_COMMIT:?export the 40-character lowercase Git commit}
+    TDAW_GIT_DIRTY: ${TDAW_GIT_DIRTY:?export true or false}
+  restart: unless-stopped
+  stop_signal: SIGINT
+  depends_on:
+    superlink:
+      condition: service_healthy
+  volumes:
+    - type: bind
+      source: ${TDAW_MNIST_CACHE:-../../.data/mnist}
+      target: /app/.data/mnist
+      read_only: true
+      bind:
+        create_host_path: false
+  healthcheck: *flower-healthcheck
+  networks:
+    - flower
+
+services:
+  superlink:
+    build:
+      context: ../..
+      dockerfile: deploy/flower/superlink.Dockerfile
+      args:
+        TDAW_GIT_COMMIT: ${TDAW_GIT_COMMIT:?export the 40-character lowercase Git commit}
+        TDAW_GIT_DIRTY: ${TDAW_GIT_DIRTY:?export true or false}
+    image: tdaw/flower-superlink:1.32.1
+    command:
+      - --insecure
+      - --isolation=subprocess
+      - --database=/app/state/state.db
+      - --disable-runtime-dependency-installation
+      - --health-server-address=0.0.0.0:8080
+    environment:
+      TDAW_FLOWER_RUN_REGISTRY: /app/run-registry
+      TDAW_GIT_COMMIT: ${TDAW_GIT_COMMIT:?export the 40-character lowercase Git commit}
+      TDAW_GIT_DIRTY: ${TDAW_GIT_DIRTY:?export true or false}
+    ports:
+      - 127.0.0.1:9093:9093
+    restart: unless-stopped
+    stop_signal: SIGINT
+    volumes:
+      - type: volume
+        source: superlink-state
+        target: /app/state
+      - type: bind
+        source: ../../.data/runs
+        target: /app/artifacts
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ../../.data/flower/run-registry
+        target: /app/run-registry
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${TDAW_MNIST_CACHE:-../../.data/mnist}
+        target: /app/.data/mnist
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck: *flower-healthcheck
+    networks:
+      - flower
+
+  supernode-00:
+    <<: *supernode
+    command:
+      - --insecure
+      - --superlink=superlink:9092
+      - --node-config=partition-id=0 num-partitions=5
+      - --isolation=subprocess
+      - --health-server-address=0.0.0.0:8080
+
+  supernode-01:
+    <<: *supernode
+    command:
+      - --insecure
+      - --superlink=superlink:9092
+      - --node-config=partition-id=1 num-partitions=5
+      - --isolation=subprocess
+      - --health-server-address=0.0.0.0:8080
+
+  supernode-02:
+    <<: *supernode
+    command:
+      - --insecure
+      - --superlink=superlink:9092
+      - --node-config=partition-id=2 num-partitions=5
+      - --isolation=subprocess
+      - --health-server-address=0.0.0.0:8080
+
+  supernode-03:
+    <<: *supernode
+    command:
+      - --insecure
+      - --superlink=superlink:9092
+      - --node-config=partition-id=3 num-partitions=5
+      - --isolation=subprocess
+      - --health-server-address=0.0.0.0:8080
+
+  supernode-04:
+    <<: *supernode
+    command:
+      - --insecure
+      - --superlink=superlink:9092
+      - --node-config=partition-id=4 num-partitions=5
+      - --isolation=subprocess
+      - --health-server-address=0.0.0.0:8080
+
+volumes:
+  superlink-state:
+
+networks:
+  flower:
+    driver: bridge

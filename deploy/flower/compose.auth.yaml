@@ -1,0 +1,93 @@
+services:
+  superlink:
+    command:
+      - --isolation=subprocess
+      - --database=/app/state/state.db
+      - --disable-runtime-dependency-installation
+      - --health-server-address=0.0.0.0:8080
+      - --ssl-ca-certfile=/run/secrets/flower-ca
+      - --ssl-certfile=/run/secrets/flower-server-cert
+      - --ssl-keyfile=/run/secrets/flower-server-key
+      - --enable-supernode-auth
+    secrets:
+      - flower-ca
+      - flower-server-cert
+      - flower-server-key
+
+  supernode-00:
+    command:
+      - --superlink=superlink:9092
+      - --node-config=partition-id=0 num-partitions=5
+      - --isolation=subprocess
+      - --health-server-address=0.0.0.0:8080
+      - --root-certificates=/run/secrets/flower-ca
+      - --auth-supernode-private-key=/run/secrets/supernode-00-key
+    secrets:
+      - flower-ca
+      - supernode-00-key
+
+  supernode-01:
+    command:
+      - --superlink=superlink:9092
+      - --node-config=partition-id=1 num-partitions=5
+      - --isolation=subprocess
+      - --health-server-address=0.0.0.0:8080
+      - --root-certificates=/run/secrets/flower-ca
+      - --auth-supernode-private-key=/run/secrets/supernode-01-key
+    secrets:
+      - flower-ca
+      - supernode-01-key
+
+  supernode-02:
+    command:
+      - --superlink=superlink:9092
+      - --node-config=partition-id=2 num-partitions=5
+      - --isolation=subprocess
+      - --health-server-address=0.0.0.0:8080
+      - --root-certificates=/run/secrets/flower-ca
+      - --auth-supernode-private-key=/run/secrets/supernode-02-key
+    secrets:
+      - flower-ca
+      - supernode-02-key
+
+  supernode-03:
+    command:
+      - --superlink=superlink:9092
+      - --node-config=partition-id=3 num-partitions=5
+      - --isolation=subprocess
+      - --health-server-address=0.0.0.0:8080
+      - --root-certificates=/run/secrets/flower-ca
+      - --auth-supernode-private-key=/run/secrets/supernode-03-key
+    secrets:
+      - flower-ca
+      - supernode-03-key
+
+  supernode-04:
+    command:
+      - --superlink=superlink:9092
+      - --node-config=partition-id=4 num-partitions=5
+      - --isolation=subprocess
+      - --health-server-address=0.0.0.0:8080
+      - --root-certificates=/run/secrets/flower-ca
+      - --auth-supernode-private-key=/run/secrets/supernode-04-key
+    secrets:
+      - flower-ca
+      - supernode-04-key
+
+secrets:
+  flower-ca:
+    file: ./secrets/ca.crt
+  flower-server-cert:
+    file: ./secrets/server.pem
+  flower-server-key:
+    file: ./secrets/server.key
+  supernode-00-key:
+    file: ./secrets/supernode-00
+  supernode-01-key:
+    file: ./secrets/supernode-01
+  supernode-02-key:
+    file: ./secrets/supernode-02
+  supernode-03-key:
+    file: ./secrets/supernode-03
+  supernode-04-key:
+    file: ./secrets/supernode-04

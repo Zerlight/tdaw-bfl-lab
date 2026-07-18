@@ -1,0 +1,10 @@
+**
+!Cargo.toml
+!Cargo.lock
+!crates
+!crates/**
+!apps
+!apps/federation
+!apps/federation/pyproject.toml
+!apps/federation/src
+!apps/federation/src/**

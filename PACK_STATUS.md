@@ -8,7 +8,7 @@ Generated for the NUS summer workshop prototype. This file separates **present s
 - Pure Rust TDAW core source with deterministic unit tests.
 - PyO3/maturin bridge source exposing TDAW and robust baseline aggregation.
 - Single-process Python MNIST runner with deterministic partitions, attacks, server validation, events, summaries, and baseline selection.
-- Staged Flower adapter boundary with explicit visible-update and SecAgg+ modes, plus a documented long-lived Compose/SuperNode target topology.
+- Implemented Flower visible-update adapter plus a documented long-lived Compose federation; SecAgg+ remains an unimplemented aggregate-only placeholder.
 - Rust Axum lifecycle API scaffold.
 - Next.js dashboard scaffold using SWR, ECharts, React Hook Form, Zod, TanStack Table only, and generated coss UI source components.
 - mise tasks, committed lockfiles, example configs, schemas, CI scaffold, and repository validation script.
@@ -26,7 +26,7 @@ Generated for the NUS summer workshop prototype. This file separates **present s
 - Rust compilation, Clippy, and Rust unit tests: the build environment did not contain Cargo/Rust.
 - PyO3 extension build and the five-round MNIST smoke run: these require the pinned Rust/Python toolchain and MNIST download.
 - pnpm install, Next.js typecheck/lint/build, and coss registry generation: dependencies were not installed in the build environment.
-- Flower adapter execution and the multi-container Deployment Runtime federation remain unimplemented and unverified; the single-process local reference is verified separately below.
+- Flower execution and the multi-container Deployment Runtime federation were not available in the original artifact-build environment; target-machine verification is recorded below.
 
 ## Verified on the target machine
 
@@ -35,15 +35,18 @@ On macOS arm64 under the pinned mise toolchain:
 - frozen bootstrap and the PyO3 editable extension build pass;
 - repository validation and environment doctor pass, including Flower, Ray, PyTorch, torchvision, and the Rust bridge;
 - Rust formatting, Clippy with warnings denied, workspace tests, and native core/API builds pass;
-- Python formatting, Ruff, strict mypy, and all 150 tests pass;
+- Python formatting, Ruff, strict mypy, and all 178 tests pass;
 - Next.js formatting, ESLint, typecheck, and production build pass;
 - the deterministic five-round MNIST sign-flip smoke experiment completes, records a clean Git commit and environment, and its six artifacts and 47 schema-valid events pass the automatic verifier;
 - named data/model/training/attack seed streams reproduce the same partition, attacker, selections, model checksums, and scientific summary across companion runs, and the partition manifest records calibration class balance;
 - the matched fingerprint-only, temporal-EMA, and full sign-flip ablations complete with distinct state paths and the declared detector, oracle, and timing fields;
 - the paired nine-case malicious-fraction/non-IID sweep completes with nested attacker sets, matching partition-manifest hashes across each data level, checkpointed JSON/CSV summaries, and captured child logs;
 - 564 fresh version `2.0.0` events from the matched ablations and sweep validate against `schemas/event.schema.json`, while historical version `1.0.0` events remain accepted.
+- the Flower adapter passes real-`Message` synthetic aggregate equivalence, manifest identity, ClientApp, ServerApp, artifact, and in-process simulation tests against the shared local/Rust aggregation path;
+- the CPU-only Flower images build on macOS arm64, and the insecure smoke federation reaches six healthy services with exactly five online SuperNodes;
+- a real `flwr run` submission reaches FAB validation but is blocked because FAB format 1 requires `[project].license` plus a committed `LICENSE` or `LICENSE.md` in the Flower app root; repository license selection remains an explicit publication task and must not be guessed.
 
-The target-machine setup baseline and priority P1 experiment-coverage slice are verified. Remaining Flower, control API, dashboard, and SecAgg+ work stays tracked in `TASKS.md`.
+The target-machine setup baseline, priority P1 experiment-coverage slice, and Flower adapter/runtime infrastructure are verified up to FAB submission. License selection, authenticated TLS provisioning, control API submission, dashboard integration, and SecAgg+ remain tracked in `TASKS.md`.
 
 ## First Codex objective
 

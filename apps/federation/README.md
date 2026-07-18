@@ -1,10 +1,12 @@
 # Federation/training package
 
-The first executable is a **local logical-client simulator**. It preserves client/server interfaces while running in one process, which is sufficient for rapid algorithm work. A current Flower `ClientApp`/`ServerApp` adapter is staged under `src/tdaw_fl/flower/`.
+The first executable is a **local logical-client simulator**. It preserves client/server interfaces while running in one process and remains the scientific reference. The Flower `ClientApp`/`ServerApp` adapter under `src/tdaw_fl/flower/` reuses the same training, attack, and Rust-backed visible-update aggregation functions.
 
-The target `flower-visible` deployment is a long-lived Docker Compose federation compatible with OrbStack: one SuperLink plus one explicitly configured SuperNode per logical client. The server maps each reply's observed Flower source node ID through the run's deployment/partition mapping to a stable zero-padded logical ID such as `client-00`; it never trusts a client-reported ID or uses a container name/replica ordinal. Under Flower's default `subprocess` isolation, the SuperLink and every SuperNode auto-start a SuperExec in the same container environment. An optional full `process` profile externalizes one server-side SuperExec and one client-side SuperExec per SuperNode. Infrastructure containers persist across rounds and runs rather than being created per client per round; TDAW history remains scoped to the project run.
+The `flower-visible` deployment is a long-lived Docker Compose federation compatible with OrbStack and Docker Engine: one pinned SuperLink plus five manifest-backed SuperNodes for the smoke topology. Each service explicitly uses Flower `subprocess` isolation, so the SuperLink and every SuperNode start the run-scoped app process inside the same container environment. Infrastructure containers persist across rounds and runs. Phase 4 does not ship the optional `process` profile or SecAgg+.
 
-Training nodes never connect to PostgreSQL and never mount the server run directory. They receive the global model and run configuration through Flower, then return model deltas, sample counts, and bounded metrics; the ServerApp alone emits JSONL events, summaries, and other run artifacts.
+The server maps each reply's observed Flower source node ID through an out-of-band deployment map to a stable zero-padded logical ID such as `client-00`. Because Flower does not expose a SuperNode's `node-config` through the server-side node listing, the strong mapping uses TLS, one registered P-384 key per manifest node, persistent SuperLink state, and the matching explicit `partition-id`. It never trusts a client-reported ID, metric, container name, or Compose ordinal.
+
+Training nodes never connect to PostgreSQL and never mount the run registry or server artifact directory. They receive the global model and run configuration through Flower, then return model deltas, sample counts, and bounded metrics. The ServerApp alone consumes its explicit absolute artifact path from the read-only control-plane registry and emits JSONL events, summaries, and other run artifacts.
 
 ```bash
 uv sync --project apps/federation --all-groups
@@ -13,3 +15,14 @@ uv run --project apps/federation tdaw-local --config configs/smoke.toml
 ```
 
 Run output is written under `.data/runs/` unless the config overrides it.
+
+Before starting the federation, prove deterministic local/Flower aggregate equivalence:
+
+```bash
+mise run bridge-build
+uv run --project apps/federation --locked pytest \
+  -c apps/federation/pyproject.toml \
+  apps/federation/tests/test_flower_strategy.py::test_real_messages_match_shared_visible_aggregation
+```
+
+See [`deploy/flower/README.md`](../../deploy/flower/README.md) for the pinned images, five-node topology, Compose commands, authenticated node provisioning, readiness check, and filesystem boundary.
