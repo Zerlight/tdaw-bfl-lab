@@ -148,11 +148,13 @@ Payload fields:
 - `accepted_count`, `rejected_count`, and `used_fallback`;
 - `detector`, containing the metrics and support/availability fields defined above;
 - `diagnostics`, containing aggregation-specific derived values such as aggregate norm, clipping radius, and clipped clients;
-- `oracle_honest_mean_distance`, simulator evaluation only;
+- `oracle_honest_mean_distance`, research-evaluation only and never an algorithm input;
 - `timing_ms`;
 - `approximate_communication_bytes`.
 
 The oracle is the sample-count-weighted mean of the submitted model deltas from selected clients that are currently honest in that round. It uses the same submitted batch as the evaluated aggregator and is `null` when there is no currently honest selected client. `oracle_honest_mean_distance` is the L2 distance between the actual aggregate and that oracle.
+
+`approximate_communication_bytes` counts one full-model broadcast and one submitted model delta per selected client using the shared contiguous `float64` representation. It excludes Flower/JSON framing, metrics, events, and transport overhead, so it is a paired payload estimate rather than a network-byte measurement.
 
 All `timing_ms` values are milliseconds. Every method emits `model_training`, `attack_injection`, `server_validation`, `aggregation_wall`, `test_evaluation`, `round_wall`, and `python_array_conversion`. `model_training` sums complete per-client `train_local` call walls; `server_validation` sums complete base/candidate evaluation call walls.
 

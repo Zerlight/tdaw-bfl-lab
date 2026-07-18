@@ -33,9 +33,9 @@ Generated for the NUS summer workshop prototype. This file separates **present s
 On macOS arm64 under the pinned mise toolchain:
 
 - frozen bootstrap and the PyO3 editable extension build pass;
-- repository validation and environment doctor pass, including Flower, Ray, PyTorch, torchvision, and the Rust bridge;
+- repository validation and environment doctor pass, including Flower, CPU-only PyTorch, torchvision, and the Rust bridge;
 - Rust formatting, Clippy with warnings denied, workspace tests, and native core/API builds pass;
-- Python formatting, Ruff, strict mypy, and all 178 tests pass;
+- Python formatting, Ruff, strict mypy, and all 200 tests pass;
 - Next.js formatting, ESLint, typecheck, and production build pass;
 - the deterministic five-round MNIST sign-flip smoke experiment completes, records a clean Git commit and environment, and its six artifacts and 47 schema-valid events pass the automatic verifier;
 - named data/model/training/attack seed streams reproduce the same partition, attacker, selections, model checksums, and scientific summary across companion runs, and the partition manifest records calibration class balance;
@@ -43,10 +43,11 @@ On macOS arm64 under the pinned mise toolchain:
 - the paired nine-case malicious-fraction/non-IID sweep completes with nested attacker sets, matching partition-manifest hashes across each data level, checkpointed JSON/CSV summaries, and captured child logs;
 - 564 fresh version `2.0.0` events from the matched ablations and sweep validate against `schemas/event.schema.json`, while historical version `1.0.0` events remain accepted.
 - the Flower adapter passes real-`Message` synthetic aggregate equivalence, manifest identity, ClientApp, ServerApp, artifact, and in-process simulation tests against the shared local/Rust aggregation path;
-- the CPU-only Flower images build on macOS arm64, and the insecure smoke federation reaches six healthy services with exactly five online SuperNodes;
-- a real `flwr run` submission reaches FAB validation but is blocked because FAB format 1 requires `[project].license` plus a committed `LICENSE` or `LICENSE.md` in the Flower app root; repository license selection remains an explicit publication task and must not be guessed.
+- both CPU-only Flower images install the non-development app from the committed lock and import Flower 1.32.1, PyTorch 2.13.0+cpu, and the server-side Rust extension; the insecure smoke federation reaches six healthy services with exactly five online SuperNodes;
+- the authenticated readiness boundary has 22 focused tests covering the topology/map/key/registration/live-node/Compose join and rejects PostgreSQL credentials, Docker Engine access, identity drift, offline nodes, or server-only SuperNode mounts;
+- `flwr build --app apps/federation` packages a valid format-1 FAB with the selected MIT License and the Flower 1.32.1-compatible dependency range; authenticated run submission remains a Phase 5 control-plane acceptance check.
 
-The target-machine setup baseline, priority P1 experiment-coverage slice, and Flower adapter/runtime infrastructure are verified up to FAB submission. License selection, authenticated TLS provisioning, control API submission, dashboard integration, and SecAgg+ remain tracked in `TASKS.md`.
+The target-machine setup baseline, priority P1 experiment-coverage slice, and Flower adapter/runtime infrastructure are verified through FAB packaging, including the locked deployment images and executable authenticated-readiness policy. Live authenticated TLS provisioning, Phase 5 control API submission, dashboard integration, and SecAgg+ remain tracked in `TASKS.md`.
 
 ## First Codex objective
 

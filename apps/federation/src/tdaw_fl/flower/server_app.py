@@ -139,7 +139,7 @@ def main(grid: Grid, context: Context) -> None:
             device=device,
             writer=writer,
             malicious_clients=malicious_clients,
-            parameter_count=parameter_count,
+            model_vector_bytes=int(initial_vector.nbytes),
         )
         strategy = build_visible_update_strategy(
             identity_resolver=identity_resolver,

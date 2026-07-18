@@ -86,9 +86,7 @@ def train(msg: Message, context: Context) -> Message:
         config.attack.fraction,
         derived_seed(config.run.seed, "malicious-selection"),
     )
-    attack_active = client_id in malicious_clients and attack_is_active(
-        config.attack, server_round
-    )
+    attack_active = client_id in malicious_clients and attack_is_active(config.attack, server_round)
     training_dataset = bundle.clients[client_id]
     if attack_active and config.attack.kind == "label_flip":
         training_dataset = LabelFlipDataset(training_dataset, config.attack.label_shift)

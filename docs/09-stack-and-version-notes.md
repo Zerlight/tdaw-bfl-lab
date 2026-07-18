@@ -14,9 +14,10 @@ The versions in `mise.toml` and package manifests are a reproducible starting po
 ## Flower
 
 - The initial manifest targets Flower 1.32.1 and Python 3.13.
+- The application uses FAB format 1, declares the repository's MIT License through `apps/federation/LICENSE`, and sets an inclusive Flower 1.32.1 dependency lower bound so `flwr build` can validate the bundle.
 - Flower's Strategy abstraction supports custom client sampling, instructions, update/metric aggregation, and evaluation.
 - The Phase 4 adapter follows the current Flower 1.32.x PyTorch quickstart and Deployment Runtime APIs; its focused equivalence test must pass before Compose is used as an experiment condition.
-- Flower simulations use Ray. Linux/macOS are the preferred environments; on Windows, use WSL2 unless the current Flower/Ray docs clearly support the intended native setup. The recommended multi-container path uses Flower's Deployment Runtime, not the Ray simulation runtime.
+- Flower's optional simulation engine uses Ray. This repository's equivalence harness does not require that extra, so Ray is absent from the locked runtime. If a later Ray-backed simulation is added, prefer Linux/macOS and use WSL2 on Windows unless the then-current Flower/Ray docs support the intended native setup. The recommended multi-container path uses Flower's Deployment Runtime.
 - Run the deployment comparison as long-lived Docker Compose infrastructure: one SuperLink and one explicitly configured SuperNode per logical client. The Phase 4 images use Flower 1.32.1/Python 3.13/Ubuntu 24.04 tags pinned to their multi-architecture manifest digests; see `deploy/flower/`.
 - Use explicit `subprocess` isolation for the workshop profile: the SuperLink and every SuperNode auto-start the app process in the same container environment. Phase 4 deliberately does not ship a full external `process` profile; if added later, measure it as a separate condition.
 - Flower's server-side node listing does not expose SuperNode `node-config`. Bind server-observed `Message.metadata.src_node_id` to a manifest partition out of band using TLS, one CLI-registered P-384 key per explicit SuperNode, and persistent SuperLink state. Store IDs as decimal strings in JSON, validate and convert once at the Python boundary, and reject unknown, duplicate, or remapped identities. Do not trust client-reported IDs, metrics, container names, or Compose ordinals.
@@ -33,7 +34,7 @@ Official references:
 - https://flower.ai/docs/framework/docker/run-as-subprocess.html
 - https://flower.ai/docs/framework/how-to-run-flower-with-deployment-engine.html
 - https://flower.ai/docs/framework/how-to-authenticate-supernodes.html
-- https://flower.ai/docs/framework/docker/enable-tls.html
+- https://flower.ai/docs/framework/how-to-enable-tls-connections.html
 - https://flower.ai/docs/framework/how-to-use-cli-json-output.html
 - https://flower.ai/docs/framework/explanation-ref-secure-aggregation-protocols.html
 - https://flower.ai/docs/examples/flower-secure-aggregation.html

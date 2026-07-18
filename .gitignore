@@ -26,6 +26,7 @@ runs/
 # Build products
 /dist/
 /build/
+*.fab
 *.so
 *.dylib
 *.dll

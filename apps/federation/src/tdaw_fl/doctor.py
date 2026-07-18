@@ -64,7 +64,7 @@ def _bridge_check() -> dict[str, Any]:
 
 def build_report() -> dict[str, Any]:
     imports: dict[str, Any] = {}
-    for module_name in ["flwr", "numpy", "ray", "torch", "torchvision"]:
+    for module_name in ["flwr", "numpy", "torch", "torchvision"]:
         try:
             importlib.import_module(module_name)
             imports[module_name] = {"ok": True, "version": _package_version(module_name)}

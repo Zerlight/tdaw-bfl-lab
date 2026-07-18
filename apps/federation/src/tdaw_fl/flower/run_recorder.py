@@ -48,14 +48,14 @@ class FlowerRunRecorder:
         device: torch.device,
         writer: EventWriter,
         malicious_clients: set[str],
-        parameter_count: int,
+        model_vector_bytes: int,
     ) -> None:
         self._config = config
         self._bundle = bundle
         self._device = device
         self._writer = writer
         self._malicious_clients = malicious_clients
-        self._parameter_count = parameter_count
+        self._model_vector_bytes = model_vector_bytes
         self._pending: dict[int, _PendingRound] = {}
         self._round_summaries: list[dict[str, Any]] = []
         self._best_accuracy = 0.0
@@ -174,9 +174,7 @@ class FlowerRunRecorder:
             else set()
         )
 
-        for identity, metrics, decision in zip(
-            identities, client_metrics, decisions, strict=True
-        ):
+        for identity, metrics, decision in zip(identities, client_metrics, decisions, strict=True):
             client_id = identity.client_id
             self._writer.emit(
                 "client_decision",
@@ -228,24 +226,15 @@ class FlowerRunRecorder:
             active_malicious_clients,
         )
         oracle_distance = (
-            None
-            if oracle is None
-            else l2_distance(result.aggregation.aggregate, oracle)
+            None if oracle is None else l2_distance(result.aggregation.aggregate, oracle)
         )
-        approximate_communication_bytes = int(
-            2
-            * len(client_ids)
-            * self._parameter_count
-            * np.dtype(np.float64).itemsize
-        )
+        approximate_communication_bytes = int(2 * len(client_ids) * self._model_vector_bytes)
         timing_ms = {
             "model_training": sum(
-                _nonnegative_metric(metrics, "model-training-wall-ms")
-                for metrics in client_metrics
+                _nonnegative_metric(metrics, "model-training-wall-ms") for metrics in client_metrics
             ),
             "attack_injection": sum(
-                _nonnegative_metric(metrics, "attack-injection-ms")
-                for metrics in client_metrics
+                _nonnegative_metric(metrics, "attack-injection-ms") for metrics in client_metrics
             ),
             "server_validation": pending.server_validation_ms,
             "aggregation_wall": result.aggregation_wall_ms,
@@ -304,9 +293,7 @@ class FlowerRunRecorder:
                 round_number=server_round,
                 test_loss=evaluation.loss,
                 test_accuracy=evaluation.accuracy,
-                validation_loss=(
-                    None if pending.validation is None else pending.validation.loss
-                ),
+                validation_loss=(None if pending.validation is None else pending.validation.loss),
                 diagnostics=result.aggregation.diagnostics,
                 detector=detector,
                 timing_ms=timing_ms,

@@ -1,5 +1,5 @@
-# License decision required
+# License notice
 
-The repository metadata currently declares `MIT OR Apache-2.0` for the Rust workspace so that local tooling has a valid SPDX expression. Before public release, the workshop team must choose a repository-wide license, confirm NUS workshop requirements, and add the corresponding full license text.
+First-party source code and documentation in this repository are licensed under the MIT License. See [`LICENSE`](LICENSE) for the full terms. The Flower application repeats the same text at `apps/federation/LICENSE` because Flower FAB format 1 packages a license file from the application root.
 
-Third-party dependencies and any coss UI components copied into `apps/web/components/ui` retain their own licenses and notices.
+Third-party dependencies and any coss UI components copied into `apps/web/components/ui` retain their own licenses and notices; the repository's MIT License does not replace those terms.

@@ -2,5 +2,7 @@
 !apps
 !apps/federation
 !apps/federation/pyproject.toml
+!apps/federation/LICENSE
+!apps/federation/uv.lock
 !apps/federation/src
 !apps/federation/src/**

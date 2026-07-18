@@ -35,9 +35,13 @@ def _check_required_files(errors: list[str]) -> None:
         "AGENTS.md",
         "TASKS.md",
         "DECISIONS.md",
+        "LICENSE",
+        "LICENSE-NOTICE.md",
         "mise.toml",
         "Cargo.lock",
         "Cargo.toml",
+        "apps/federation/.gitignore",
+        "apps/federation/LICENSE",
         "apps/federation/uv.lock",
         "apps/web/.prettierignore",
         "pnpm-lock.yaml",
@@ -55,6 +59,12 @@ def _check_required_files(errors: list[str]) -> None:
     for relative in required:
         if not (ROOT / relative).is_file():
             errors.append(f"missing required file: {relative}")
+
+    root_license = ROOT / "LICENSE"
+    app_license = ROOT / "apps" / "federation" / "LICENSE"
+    if root_license.is_file() and app_license.is_file():
+        if root_license.read_bytes() != app_license.read_bytes():
+            errors.append("apps/federation/LICENSE must match the repository LICENSE")
 
 
 def _parse_structured_files(errors: list[str]) -> dict[str, Any]:

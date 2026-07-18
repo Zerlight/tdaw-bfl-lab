@@ -6,9 +6,10 @@ build-backend = "hatchling.build"
 name = "tdaw-fl"
 version = "0.1.0"
 description = "PyTorch/MNIST simulator and Flower adapter for the TDAW-BFL workshop lab"
+license = { file = "LICENSE" }
 requires-python = ">=3.13,<3.14"
 dependencies = [
-  "flwr[simulation]==1.32.1",
+  "flwr>=1.32.1,<1.33",
   "jsonschema>=4.26,<5",
   "numpy==2.5.1",
   "torch==2.13.0",
@@ -26,6 +27,15 @@ dev = [
   "pytest>=8.4,<9",
   "ruff>=0.12,<1",
 ]
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu" }]
+torchvision = [{ index = "pytorch-cpu" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/tdaw_fl"]

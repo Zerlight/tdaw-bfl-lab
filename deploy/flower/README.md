@@ -49,15 +49,13 @@ The named `superlink-state` volume persists Flower's own state database, includi
 
 ## Images
 
-Both Flower base images are pinned to the 1.32.1 Python 3.13/Ubuntu 24.04 multi-architecture manifest digest. The image builds install the application dependencies before startup, and SuperLink runtime dependency installation is disabled.
+Both Flower base images are pinned to the 1.32.1 Python 3.13/Ubuntu 24.04 multi-architecture manifest digest, and the SuperLink's Rust 1.97.1 builder image is pinned the same way. The image builds install the application dependencies before startup, and SuperLink runtime dependency installation is disabled.
 
-The workshop containers are CPU-only. They install the pinned PyTorch and torchvision CPU wheels from PyTorch's official CPU index before installing the application, avoiding the CUDA runtime packages selected by the default Linux PyPI wheels.
+The workshop containers are CPU-only. `apps/federation/uv.lock` resolves PyTorch and torchvision from PyTorch's explicit CPU index on every supported platform, and both images install the non-development project from that lock with `uv sync --locked`. The application declares the FAB-compatible Flower range `>=1.32.1,<1.33`, while the lock resolves exactly 1.32.1. Ray is not installed because this deployment and its equivalence harness do not use Flower's Ray simulation engine.
 
 The SuperLink image also builds and installs `tdaw_py` with Rust 1.97.1 and maturin 1.14.1. The SuperNode image does not contain the Rust aggregation extension because client training does not own aggregation policy.
 
-Dockerfile-specific ignore files limit each build context to the application source and, for SuperLink, the Rust workspace. Git metadata, `.data`, run artifacts, and `deploy/flower/secrets` are never sent to the image build.
-
-The image build follows Flower's documented subprocess pattern by installing from a copy of `pyproject.toml` with the simulation/Ray dependency removed. This does not consume `uv.lock`; rebuilds must therefore record the final image digest and the resolved package versions emitted by the ServerApp environment snapshot. Moving deployment installs to a frozen, non-simulation lock export remains follow-up work.
+Dockerfile-specific ignore files limit each build context to the application source, lockfile, and, for SuperLink, the Rust workspace. Git metadata, `.data`, run artifacts, and `deploy/flower/secrets` are never sent to the image build. Record the final image digest and the resolved package versions emitted by the ServerApp environment snapshot with every run even though dependency selection is locked.
 
 Before validating Compose or building images, export the source provenance embedded in both images and passed to their app subprocesses:
 
@@ -72,9 +70,17 @@ fi
 
 Compose has no provenance defaults. Image builds require a 40-character lowercase commit and a `true`/`false` dirty value; the runtime validates the same values again when producing the environment snapshot.
 
-## Local insecure smoke profile
+## FAB packaging
 
-Flower FAB format 1 also requires `[project].license` to reference `LICENSE` or `LICENSE.md` in the Flower app root (`apps/federation`). This repository has not yet selected its publication license, so infrastructure health can be verified now but `flwr run` remains intentionally blocked until that explicit project decision is completed. Do not downgrade the FAB format or add placeholder license text as a workaround.
+The repository and Flower application are MIT-licensed. FAB format 1 reads the full text from `apps/federation/LICENSE`, while the application dependency range has an inclusive Flower 1.32.1 lower bound. Validate the bundle from the repository root before submission:
+
+```bash
+uv run --project apps/federation --locked flwr build --app apps/federation
+```
+
+The generated `.fab` is a build artifact and must not be committed. The authenticated control-plane path owns run registration and submission; building a FAB alone does not authorize a recorded experiment.
+
+## Local insecure smoke profile
 
 Prerequisites are Docker Engine or OrbStack, Docker Compose v2, and the pinned local Python environment. Pre-fetch MNIST before starting the read-only mounts:
 
@@ -166,7 +172,7 @@ flwr supernode register deploy/flower/secrets/supernode-03.pub tdaw-local --form
 flwr supernode register deploy/flower/secrets/supernode-04.pub tdaw-local --format json > .data/flower/registrations/client-04.json
 ```
 
-Each response contains `{"success":true,"node-id":...}`. Copy `transport-node-map.example.json` to the ignored `.data/flower/transport-node-map.json`, then fill each `observed_node_id` from the corresponding response as a quoted decimal string. Record the SHA-256 digest of the exact registered `.pub` file in `auth_public_key_sha256`. Validate that node IDs, partitions, logical IDs, service names, and public-key digests are all unique. When the control API writes a run-registry entry, it projects each node to exactly `observed_node_id`, `partition_id`, and `client_id`; provisioning-only fields do not enter the ServerApp identity schema.
+Each response contains `{"success":true,"node-id":...}`. Copy `transport-node-map.example.json` to the ignored `.data/flower/transport-node-map.json`, then fill each `observed_node_id` from the corresponding response as a quoted decimal string. Record the SHA-256 digest of the exact registered `.pub` file in `auth_public_key_sha256`. The committed readiness validator below recomputes those hashes and joins the registration responses, topology, map, resolved Compose services, and live node set. When the control API writes a run-registry entry, it projects each node to exactly `observed_node_id`, `partition_id`, and `client_id`; provisioning-only fields do not enter the ServerApp identity schema.
 
 Do not delete the `superlink-state` volume after registration. Re-registering keys against a fresh state database produces a different deployment identity map and requires a new materialized map.
 
@@ -183,57 +189,22 @@ Compose health checks call Flower's gRPC health service. They prove process live
 
 ```bash
 flwr supernode list tdaw-local --format json > .data/flower/online-nodes.json
+docker compose \
+  -f deploy/flower/compose.yaml \
+  -f deploy/flower/compose.auth.yaml \
+  config --format json > .data/flower/compose.auth.resolved.json
 
-uv run --project apps/federation --locked python - <<'PY'
-import json
-import re
-from pathlib import Path
-
-topology = json.loads(Path('deploy/flower/topology.json').read_text())
-mapping = json.loads(Path('.data/flower/transport-node-map.json').read_text())
-listing = json.loads(Path('.data/flower/online-nodes.json').read_text())
-
-if topology.get('schema_version') != '1.0.0' or topology.get('flower_version') != '1.32.1':
-    raise SystemExit('unsupported topology schema or Flower version')
-if topology.get('isolation') != 'subprocess' or topology.get('num_partitions') != 5:
-    raise SystemExit('topology must declare five subprocess partitions')
-topology_nodes = {
-    (entry['logical_client_id'], entry['partition_id'], entry['compose_service'])
-    for entry in topology['nodes']
-}
-canonical_nodes = {
-    (f'client-{index:02d}', index, f'supernode-{index:02d}') for index in range(5)
-}
-if topology_nodes != canonical_nodes or len(topology['nodes']) != 5:
-    raise SystemExit('checked-in topology is not the canonical five-node manifest')
-
-mapped_nodes = {
-    (entry['client_id'], entry['partition_id'], entry['compose_service'])
-    for entry in mapping['nodes']
-}
-if mapping.get('schema_version') != '1.0.0' or mapping.get('flower_version') != '1.32.1':
-    raise SystemExit('unsupported transport-map schema or Flower version')
-if mapped_nodes != topology_nodes or len(mapping['nodes']) != 5:
-    raise SystemExit('transport map does not exactly join the checked-in topology')
-expected = {entry['observed_node_id'] for entry in mapping['nodes']}
-if len(expected) != 5 or any(not value.isdecimal() for value in expected):
-    raise SystemExit('transport node IDs must be five unique decimal strings')
-key_hashes = {entry['auth_public_key_sha256'] for entry in mapping['nodes']}
-if len(key_hashes) != 5 or any(re.fullmatch(r'[0-9a-f]{64}', value) is None for value in key_hashes):
-    raise SystemExit('public-key hashes must be five unique lowercase SHA-256 values')
-if listing.get('success') is not True:
-    raise SystemExit('Flower node listing did not report success')
-reported = {entry['node-id'] for entry in listing['nodes']}
-online = {entry['node-id'] for entry in listing['nodes'] if entry['status'] == 'online'}
-if reported != expected:
-    raise SystemExit(f'node set mismatch: expected={sorted(expected)}, reported={sorted(reported)}')
-if online != expected:
-    raise SystemExit(f'not all expected nodes are online: online={sorted(online)}')
-print('five authenticated manifest nodes are online')
-PY
+uv run --project apps/federation --locked python -m \
+  tdaw_fl.flower.deployment_readiness \
+  --topology deploy/flower/topology.json \
+  --transport-map .data/flower/transport-node-map.json \
+  --registration-responses .data/flower/registrations \
+  --public-keys deploy/flower/secrets \
+  --online-nodes .data/flower/online-nodes.json \
+  --compose .data/flower/compose.auth.resolved.json
 ```
 
-Run submission may begin only after this check succeeds. Persist the resolved topology, transport-node map hash, Flower run ID, project run ID, and dependency versions with every experiment.
+Run submission may begin only after this check succeeds. The validator also rejects PostgreSQL credentials, Docker Engine access, server-only mounts on SuperNodes, non-`subprocess` commands, or mismatched private-key bindings. Persist the resolved topology, transport-node map hash, Flower run ID, project run ID, and dependency versions with every experiment.
 
 ## Operations
 
@@ -251,10 +222,13 @@ docker compose \
 ## Official references
 
 - [Flower 1.32.x PyTorch quickstart](https://flower.ai/docs/framework/tutorial-quickstart-pytorch.html)
+- [Flower FAB format version](https://flower.ai/docs/hub/fab-format-version.html)
 - [Flower Deployment Runtime](https://flower.ai/docs/framework/how-to-run-flower-with-deployment-engine.html)
 - [Flower Docker Compose quickstart](https://flower.ai/docs/framework/docker/tutorial-quickstart-docker-compose.html)
 - [Flower subprocess isolation](https://flower.ai/docs/framework/docker/run-as-subprocess.html)
 - [Flower SuperNode authentication](https://flower.ai/docs/framework/how-to-authenticate-supernodes.html)
-- [Flower TLS for Docker](https://flower.ai/docs/framework/docker/enable-tls.html)
+- [Flower TLS connections](https://flower.ai/docs/framework/how-to-enable-tls-connections.html)
 - [Flower CLI JSON output](https://flower.ai/docs/framework/how-to-use-cli-json-output.html)
+- [uv locking and syncing](https://docs.astral.sh/uv/concepts/projects/sync/)
+- [uv CPU-only PyTorch configuration](https://docs.astral.sh/uv/guides/integration/pytorch/)
 - [Docker Compose startup order](https://docs.docker.com/compose/how-tos/startup-order/)

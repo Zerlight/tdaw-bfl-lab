@@ -29,18 +29,19 @@ Status markers: `[ ]` not started, `[-]` in progress, `[x]` complete. `P0`, `P1`
 - [x] Implement a custom strategy that receives individual `ArrayRecord` updates and delegates decisions to Rust.
 - [x] Confirm local-process and Flower-visible runs produce equivalent aggregate updates on a synthetic deterministic round.
 - [x] Add a long-lived Docker Compose federation with a pinned SuperLink and one explicitly configured SuperNode per logical client; derive stable zero-padded `client-00`-style IDs from the provisioned `node-config` partition and run-scoped transport manifest.
-- [-] Use Flower `subprocess` isolation by default. The default profile is complete; the optional external `process` profile is deliberately deferred and must be measured as a separate condition if added.
+- [x] Use Flower `subprocess` isolation by default.
 - [x] Resolve server-observed `Message.metadata.src_node_id` through the run's deployment/partition mapping to a logical `client_id`; fail on unknown, duplicate, or remapped identities and scope TDAW history by project `run_id`.
 - [x] Give PostgreSQL credentials only to the Rust control API; give the local runner/ServerApp only its unique artifact path and keep both away from training-node containers.
 - [x] Document platform constraints, especially Ray/WSL considerations.
-- [ ] Select a repository license, declare it in `apps/federation/pyproject.toml`, and include its text as `apps/federation/LICENSE` or `LICENSE.md` so Flower FAB format 1 can package the app; then complete one real authenticated Compose run through the Phase 5 control-plane submission boundary.
+- [x] Install deployment dependencies from the committed CPU-only `uv.lock`, satisfy FAB format 1's Flower-version lower-bound rule, and validate the authenticated topology/map/key/live-node/Compose join with tested code.
+- [x] Select MIT as the repository license, declare it in `apps/federation/pyproject.toml`, and include the full text in the Flower app root so FAB format 1 can package the app.
 
 ## Priority P1 — control API and dashboard
 
 - [ ] Replace the control API in-memory store with PostgreSQL/SQLx migrations and a Docker Compose service compatible with OrbStack.
 - [ ] Persist experiment configs, lifecycle, event file path, summary, and process exit status.
 - [ ] Spawn and stop one local simulator process safely without shell interpolation.
-- [ ] Submit and cancel Flower runs against the long-lived federation without mounting the Docker Engine socket or creating per-round containers.
+- [ ] Atomically write the server-only Flower run registration with a control-plane-derived artifact path, submit/cancel against the long-lived federation without mounting the Docker Engine socket or creating per-round containers, and complete one authenticated end-to-end run.
 - [ ] Parse JSONL incrementally and expose paginated metrics/client-decision endpoints.
 - [x] Initialize coss UI, review the generated component/license diff, and replace temporary primitives.
 - [ ] Connect the dashboard to the API with SWR polling.
@@ -49,6 +50,7 @@ Status markers: `[ ]` not started, `[-]` in progress, `[x]` complete. `P0`, `P1`
 
 ## Priority P2 — strict/privacy comparison
 
+- [ ] Add and measure the optional full Flower `process`-isolation profile as a separate deployment condition.
 - [ ] Add a Flower SecAgg+ profile using the official workflow/mod example.
 - [ ] Disable server-side per-client fingerprinting in SecAgg+ mode and label resulting metrics accordingly.
 - [ ] Compare runtime and communication overhead against visible-update Flower mode.
@@ -60,4 +62,4 @@ Status markers: `[ ]` not started, `[-]` in progress, `[x]` complete. `P0`, `P1`
 - [ ] Produce plots with confidence intervals or clearly stated spread statistics.
 - [ ] Write limitations: MNIST simplicity, server root-data assumption, adaptive attacker limits, and lack of privacy in default mode.
 - [ ] Prepare the final report structure from `docs/10-research-report-outline.md`.
-- [ ] Select and add a repository-wide license before publication.
+- [x] Select and add the repository-wide MIT License before publication.

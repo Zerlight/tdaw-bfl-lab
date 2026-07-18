@@ -15,6 +15,7 @@ from tdaw_fl.experiment import (
     weighted_honest_mean,
 )
 from tdaw_fl.local_sim import _run_experiment
+from tdaw_fl.model import build_model, model_vector
 from tdaw_fl.visible import _tdaw_state_inputs
 
 
@@ -85,6 +86,8 @@ def test_local_fedavg_run_writes_events_and_summary(tmp_path: Path, monkeypatch)
     assert summary["rounds"][0]["detector"]["honest_rejection_rate"] == 0.0
     assert summary["rounds"][0]["detector"]["low_weight_threshold"] == 0.01
     assert np.isclose(summary["rounds"][0]["oracle_honest_mean_distance"], 0.0)
+    expected_model_bytes = model_vector(build_model(8)).nbytes
+    assert summary["rounds"][0]["approximate_communication_bytes"] == (2 * 2 * expected_model_bytes)
     assert {
         "model_training",
         "server_validation",

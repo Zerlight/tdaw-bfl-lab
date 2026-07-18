@@ -111,10 +111,10 @@ Tasks:
 5. Emit the same event schema as local mode.
 6. Add a long-lived Docker Compose federation with a pinned SuperLink and one explicitly configured SuperNode per logical client.
 7. Derive stable zero-padded logical IDs such as `client-00` from SuperNode `node-config` `partition-id` and each run's deterministic materialized partition manifest, never from transient node/container IDs.
-8. Use Flower `subprocess` isolation by default; add a full optional `process` profile with one external server-side SuperExec and one external client-side SuperExec per SuperNode.
+8. Use Flower `subprocess` isolation by default. Treat a full `process` profile with one external server-side SuperExec and one external client-side SuperExec per SuperNode as an optional, separately measured deployment condition.
 9. Resolve server-observed `Message.metadata.src_node_id` through the run's deployment/partition mapping, reject unknown/duplicate/remapped identities, and scope TDAW history by project `run_id`.
 
-Implementation status (July 2026): the visible-update adapter, shared runtime, synthetic equivalence proof, in-process Flower smoke, and default five-SuperNode `subprocess` Compose profile are implemented. CPU-only images build and all six services become healthy. The optional external `process` profile is deferred because the workshop prompt requires the default profile only. A real Deployment Runtime app submission additionally requires the repository to select a license, declare it in `apps/federation/pyproject.toml`, and include the mandated license file in the Flower app root; do not downgrade the FAB format or invent a license to bypass that decision.
+Implementation status (July 2026): the visible-update adapter, shared runtime, synthetic equivalence proof, in-process Flower smoke, and default five-SuperNode `subprocess` Compose profile are implemented. The CPU-only images install from the committed lock, all six services become healthy, and a tested readiness boundary validates the authenticated manifest/key/node/Compose join. The repository and Flower app now declare MIT consistently, and `flwr build --app apps/federation` produces a valid format-1 FAB. The optional external `process` profile is deferred because it is a separate measured condition. The authenticated end-to-end run remains a Phase 5 control-plane acceptance check because only that boundary may create the run registration and submit the FAB.
 
 Acceptance:
 

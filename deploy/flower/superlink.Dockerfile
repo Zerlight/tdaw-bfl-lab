@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 
-ARG RUST_IMAGE=rust:1.97.1-slim-bookworm
+ARG RUST_IMAGE=rust:1.97.1-slim-bookworm@sha256:99e09cb2284e2ddbb73a995deee3e91783fd04d177602ccf6eab326d778ee777
 ARG SUPERLINK_IMAGE=flwr/superlink:1.32.1-py3.13-ubuntu24.04@sha256:631a75b37946ba2154805b97ee4210b7e2a53a009ae3fe305dec9009c0ecb07f
 ARG TDAW_GIT_COMMIT
 ARG TDAW_GIT_DIRTY
@@ -39,7 +39,9 @@ ARG TDAW_GIT_COMMIT
 ARG TDAW_GIT_DIRTY
 
 ENV TDAW_GIT_COMMIT=${TDAW_GIT_COMMIT} \
-    TDAW_GIT_DIRTY=${TDAW_GIT_DIRTY}
+    TDAW_GIT_DIRTY=${TDAW_GIT_DIRTY} \
+    UV_PROJECT_ENVIRONMENT=/app/.venv \
+    PATH=/app/.venv/bin:${PATH}
 
 LABEL org.opencontainers.image.revision=${TDAW_GIT_COMMIT} \
       org.tdaw.git-dirty=${TDAW_GIT_DIRTY}
@@ -48,15 +50,21 @@ USER root
 WORKDIR /app
 
 COPY apps/federation/pyproject.toml /tmp/tdaw-fl/pyproject.toml
+COPY apps/federation/LICENSE /tmp/tdaw-fl/LICENSE
+COPY apps/federation/uv.lock /tmp/tdaw-fl/uv.lock
 COPY apps/federation/src /tmp/tdaw-fl/src
 COPY --from=tdaw-py-builder /wheels /tmp/wheels
 
-RUN python -m pip install --no-cache-dir \
-        --index-url https://download.pytorch.org/whl/cpu \
-        'torch==2.13.0+cpu' \
-        'torchvision==0.28.0+cpu' \
-    && sed -i '/flwr\[simulation\]/d' /tmp/tdaw-fl/pyproject.toml \
-    && python -m pip install --no-cache-dir /tmp/wheels/tdaw_py-*.whl /tmp/tdaw-fl \
+RUN uv sync \
+        --project /tmp/tdaw-fl \
+        --locked \
+        --no-cache \
+        --no-dev \
+        --no-editable \
+    && uv pip install \
+        --python /app/.venv/bin/python \
+        --no-cache \
+        /tmp/wheels/tdaw_py-*.whl \
     && rm -rf /tmp/tdaw-fl /tmp/wheels \
     && install -d --owner=app --group=app /app/state \
     && test "${#TDAW_GIT_COMMIT}" -eq 40 \

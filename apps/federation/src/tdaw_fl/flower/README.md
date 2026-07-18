@@ -15,6 +15,7 @@ Adapter boundaries:
 - `server_app.py`: Flower `ServerApp` composition and run configuration.
 - `strategy.py`: visible-update custom strategy that converts individual client updates to a contiguous NumPy matrix and calls `tdaw_py.decide_and_aggregate`.
 - `identity.py` and `run_registry.py`: validated transport-node identity resolution and server-only run-artifact lookup.
+- `deployment_readiness.py`: pre-submission join across the topology, registered keys and IDs, live node set, and resolved authenticated Compose policy.
 - `secaggplus.py`: unimplemented placeholder for a future aggregate-only comparison; it is not part of Phase 4.
 
 The implementation follows the current official Flower 1.32.x PyTorch quickstart and Deployment Runtime conventions while preserving this repository's algorithm and event contracts.
@@ -41,4 +42,4 @@ Official deployment references:
 - [Flower Docker Compose quickstart](https://flower.ai/docs/framework/docker/tutorial-quickstart-docker-compose.html)
 - [Flower application isolation modes](https://flower.ai/docs/framework/docker/run-as-subprocess.html)
 - [Flower SuperNode authentication](https://flower.ai/docs/framework/how-to-authenticate-supernodes.html)
-- [Flower TLS for Docker](https://flower.ai/docs/framework/docker/enable-tls.html)
+- [Flower TLS connections](https://flower.ai/docs/framework/how-to-enable-tls-connections.html)

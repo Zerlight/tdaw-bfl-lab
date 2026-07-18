@@ -4,6 +4,14 @@ The first executable is a **local logical-client simulator**. It preserves clien
 
 The `flower-visible` deployment is a long-lived Docker Compose federation compatible with OrbStack and Docker Engine: one pinned SuperLink plus five manifest-backed SuperNodes for the smoke topology. Each service explicitly uses Flower `subprocess` isolation, so the SuperLink and every SuperNode start the run-scoped app process inside the same container environment. Infrastructure containers persist across rounds and runs. Phase 4 does not ship the optional `process` profile or SecAgg+.
 
+Both deployment images install the non-development application from the committed CPU-only `uv.lock`; the Ray simulation extra is intentionally absent. Before submission, the readiness CLI joins the checked-in topology with the materialized transport map, registered public keys and node IDs, resolved authenticated Compose configuration, and exact online node set.
+
+The package is MIT-licensed. Flower FAB format 1 packages the full text from this directory's `LICENSE` file. Validate the application bundle from the repository root with:
+
+```bash
+uv run --project apps/federation --locked flwr build --app apps/federation
+```
+
 The server maps each reply's observed Flower source node ID through an out-of-band deployment map to a stable zero-padded logical ID such as `client-00`. Because Flower does not expose a SuperNode's `node-config` through the server-side node listing, the strong mapping uses TLS, one registered P-384 key per manifest node, persistent SuperLink state, and the matching explicit `partition-id`. It never trusts a client-reported ID, metric, container name, or Compose ordinal.
 
 Training nodes never connect to PostgreSQL and never mount the run registry or server artifact directory. They receive the global model and run configuration through Flower, then return model deltas, sample counts, and bounded metrics. The ServerApp alone consumes its explicit absolute artifact path from the read-only control-plane registry and emits JSONL events, summaries, and other run artifacts.

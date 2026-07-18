@@ -16,6 +16,7 @@ from tdaw_fl.flower.client_app import train
 from tdaw_fl.flower.protocol import NUM_PARTITIONS_KEY, PARTITION_ID_KEY
 from tdaw_fl.flower.run_registry import PROJECT_RUN_ID_KEY, RUN_REGISTRY_ENV
 from tdaw_fl.flower.server_app import main
+from tdaw_fl.model import build_model, model_vector
 
 RUN_ID = "4d526f86-3cf7-48d2-b28f-b063aa749c10"
 
@@ -157,6 +158,8 @@ def test_small_flower_message_simulation_completes_with_shared_client_runtime(
     assert summary["status"] == "completed"
     assert summary["mode"] == "flower-visible"
     assert len(summary["rounds"]) == 1
+    expected_model_bytes = model_vector(build_model(4)).nbytes
+    assert summary["rounds"][0]["approximate_communication_bytes"] == (2 * 2 * expected_model_bytes)
     assert events[0]["event_type"] == "run_started"
     assert events[-1]["event_type"] == "run_completed"
     assert sum(event["event_type"] == "client_decision" for event in events) == 2

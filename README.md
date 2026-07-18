@@ -30,7 +30,7 @@ MNIST partitions
 
 ## Target execution topology
 
-Today, only the single-process `local-research` runner is implemented; the Flower deployment and control orchestration below remain staged priority P1 work.
+The deterministic `local-research` runner and the `flower-visible` adapter/deployment are implemented. Authenticated run submission through the durable control API remains priority P1 work.
 
 `local-research` will remain the scientific reference: one Python process runs every logical client with deterministic selection, partitions, and seed streams. `flower-visible` will be the deployment comparison: a long-lived Docker Compose federation, compatible with OrbStack, contains one Flower SuperLink and one explicitly configured SuperNode per logical client. Under Flower's default `subprocess` isolation, the SuperLink and every SuperNode auto-start a SuperExec in the same container environment to manage run-scoped ServerApp/ClientApp processes. An optional full `process` profile will use one external server-side SuperExec plus one external client-side SuperExec per SuperNode when stronger runtime separation is being measured.
 
@@ -53,7 +53,7 @@ mise run api
 mise run web
 ```
 
-The pack contains the Rust algorithm source, a verified local-process MNIST runner, an API/dashboard scaffold, and staged Flower boundaries. On the target macOS arm64 machine, the pinned toolchain, full repository check, Rust bridge, and five-round smoke run pass; Flower deployment, durable control orchestration, and dashboard integration remain staged. See `PACK_STATUS.md` for the exact verification record.
+The pack contains the Rust algorithm source, a verified local-process MNIST runner, the equivalent Flower visible-update adapter, a long-lived five-SuperNode Compose federation, and API/dashboard scaffolds. On the target macOS arm64 machine, the pinned toolchain, full repository check, Rust bridge, five-round smoke run, Flower synthetic equivalence gate, deployment images, and Compose health checks pass. Authenticated control-plane submission and dashboard integration remain staged. See `PACK_STATUS.md` for the exact verification record.
 
 ## Technology choices
 
@@ -91,3 +91,7 @@ The sweep holds the base config fixed while crossing three malicious fractions (
 ## Important terminology
 
 With multiple local mini-batches or local epochs, clients send **model deltas**, not literal per-batch gradients. The project may describe them as gradient proxies when comparing update directions, but reports and code should use precise terminology.
+
+## License
+
+First-party source code and documentation are available under the [MIT License](LICENSE). Third-party dependencies and vendored components retain their own terms; see [the license notice](LICENSE-NOTICE.md).

@@ -116,7 +116,9 @@ def _run_experiment(config: ExperimentConfig) -> Path:
         )
 
         global_model = build_model(config.model.hidden_dim).to(device)
-        parameter_count = int(model_vector(global_model).size)
+        initial_vector = model_vector(global_model)
+        parameter_count = int(initial_vector.size)
+        model_vector_bytes = int(initial_vector.nbytes)
         writer.emit(
             "run_started",
             None,
@@ -319,11 +321,10 @@ def _run_experiment(config: ExperimentConfig) -> Path:
             )
             oracle_distance = None if oracle is None else l2_distance(aggregate_delta, oracle)
 
-            # Approximate one broadcast plus one submitted float32 model delta per
-            # selected client. JSON/event traffic is intentionally excluded.
-            approximate_communication_bytes = int(
-                2 * len(selected_ids) * parameter_count * np.dtype(np.float32).itemsize
-            )
+            # Approximate one broadcast plus one submitted model delta per selected
+            # client using the shared float64 wire representation. Record/event
+            # framing is intentionally excluded.
+            approximate_communication_bytes = int(2 * len(selected_ids) * model_vector_bytes)
             timing_ms = {
                 "model_training": model_training_ms,
                 "attack_injection": attack_ms,

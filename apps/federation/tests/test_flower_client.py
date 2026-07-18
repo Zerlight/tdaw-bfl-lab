@@ -105,9 +105,7 @@ def test_client_uses_shared_training_and_returns_only_delta_and_numeric_metrics(
     reply = train(_request(config), _context(partition_id=0))
 
     assert reply.metadata.src_node_id == 41
-    np.testing.assert_array_equal(
-        reply.content[ARRAYS_KEY].to_numpy_ndarrays()[0], expected_delta
-    )
+    np.testing.assert_array_equal(reply.content[ARRAYS_KEY].to_numpy_ndarrays()[0], expected_delta)
     metrics = reply.content[METRICS_KEY]
     assert metrics["num-examples"] == 4
     assert metrics["train-loss"] == 0.25
