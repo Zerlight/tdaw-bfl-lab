@@ -9,9 +9,11 @@
 - The Rust core returns detailed decisions; Python emits only approved derived fields.
 - JSON artifacts and events never contain `NaN` or infinity; non-finite values are rejected before serialization.
 
-## Experiment API target
+## Experiment API
 
-The initial OpenAPI draft is in `schemas/openapi.yaml`.
+The Phase 5 OpenAPI contract is in `schemas/openapi.yaml`. The dashboard remains disconnected until this contract and the lifecycle integration suite pass.
+
+The control API integration suite parses this document with the test-only `serde_yml` dependency, resolves its local component references, and validates actual success and error bodies with JSON Schema. This dependency exists only to keep the committed contract executable; it is not linked into the service boundary.
 
 Core endpoints:
 
@@ -22,25 +24,50 @@ POST   /api/v1/experiments
 GET    /api/v1/experiments/{id}
 POST   /api/v1/experiments/{id}/start
 POST   /api/v1/experiments/{id}/stop
-GET    /api/v1/experiments/{id}/metrics
-GET    /api/v1/experiments/{id}/clients?round=...
+GET    /api/v1/experiments/{id}/metrics?after_round=...&limit=...
+GET    /api/v1/experiments/{id}/clients?round=...&offset=...&limit=...
 GET    /api/v1/experiments/{id}/samples
 GET    /api/v1/experiments/{id}/artifacts
 ```
 
-The startup API implements only lifecycle scaffolding. Codex should add PostgreSQL/SQLx persistence through a Docker Compose service compatible with OrbStack, plus process supervision, before connecting the UI to real runs. PostgreSQL owns control-plane experiment metadata; versioned JSONL events and run artifacts remain filesystem-backed.
+PostgreSQL/SQLx owns control-plane experiment metadata and lifecycle revisions. Versioned JSONL events, resolved configs, summaries, samples, and logs remain filesystem-backed beneath one control-plane-owned data root. The standard PostgreSQL Compose service binds only to loopback and works with Docker Desktop or OrbStack.
 
-### Execution-mode lifecycle target
+All errors except the health probe use one envelope:
 
-- Starting a `local-research` experiment validates and persists its resolved config, creates one unique run directory, then spawns exactly one simulator subprocess through an executable plus explicit argument array.
+```json
+{
+  "error": {
+    "code": "stable_machine_code",
+    "message": "actionable public message",
+    "details": {}
+  }
+}
+```
+
+`details` is optional. Invalid input returns `400`; missing experiments or required sample artifacts return `404`; conflicting lifecycle transitions return `409`; malformed artifacts return `422`; unavailable PostgreSQL, Flower, or supervised local-process boundaries return `503`. The health probe returns the same `Health` shape with `200` or `503`.
+
+Metric and client queries are bounded to `1..=500` records with a default limit of `100`. Metrics return complete rounds in ascending round order after `after_round`; clients require a one-based `round`, use `offset` plus `limit`, and are ordered by logical client ID. These are filesystem snapshots rather than cursor sessions, so consumers polling a live round should restart client pagination when new events arrive. Metrics, clients, and artifact metadata return empty arrays before their files exist.
+
+Samples fail with `404` when no explicitly curated `samples.json` is present; the API never improvises browser samples from training data. Version `1.0.0` sample catalogs require unique sample IDs, manifest-backed client IDs, no more than three display samples per client, dimensions at most `28 × 28`, and exactly `width × height` bounded pixel values. The current local runner does not emit this optional artifact automatically.
+
+### Execution-mode lifecycle
+
+- Creating an experiment validates its config against `schemas/experiment.schema.json` and leaves it in `draft`. Starting returns only after a unique artifact path and the execution identity have been durably persisted as `running`.
+- Starting a `local-research` experiment persists its resolved config, creates one UUID-named run directory, then spawns exactly one simulator subprocess through an executable plus explicit argument array. Its required boundary arguments are `--run-id`, `--artifact-path`, and `--config`; no shell command string is accepted.
 - Starting a Flower experiment submits a run to an already-running, long-lived SuperLink and persists the returned `flower_run_id` as internal reconciliation metadata distinct from the project UUID `run_id`. It is not added to the public `Experiment` schema until a UI/debugging use requires it. The API does not create SuperNodes, invoke per-round Compose operations, or receive the Docker Engine socket.
-- Stopping a local experiment terminates its tracked simulator process with a timeout. Stopping a Flower experiment cancels the tracked Flower run; it does not tear down shared federation infrastructure.
+- If Flower accepts a submission but the normal PostgreSQL transition is not confirmed, the API first reloads the row to distinguish an ambiguous successful commit. Otherwise it atomically retains the returned Flower ID with an internal `start-compensation` cancellation reason before attempting cancellation. Startup and periodic reconciliation retry that cancellation; a confirmed stop becomes `failed` with code `flower_start_compensated`, never a false user-requested `stopped` result. If PostgreSQL cannot yet retain the ID and cancellation is also unavailable, the live control API keeps an in-memory retry owner until PostgreSQL owns the ID or Flower reports a terminal run, and graceful shutdown waits for that invariant.
+- Stopping a local experiment terminates its tracked simulator process with a timeout. Stopping a Flower experiment cancels the tracked Flower run; it does not tear down shared federation infrastructure. Terminal records are returned unchanged. A transient termination or cancellation failure remains durably stop-requested and can be retried through the same endpoint; a missing tracked local process is recorded as a failure rather than falsely reported as stopped.
 - Only the Rust control API receives PostgreSQL credentials. The local runner/ServerApp receives its unique run-artifact path. Training nodes receive the global model/run config and return model deltas, sample counts, and bounded metrics through Flower; they receive neither database credentials nor artifact write access.
+- The local runner starts with a cleared environment and a narrow runtime/provenance allowlist. PostgreSQL credentials and Docker control variables are not forwarded. Flower receives a private run override containing only the project run ID; its server-only registration maps that ID to the container artifact path and authenticated logical-client transport map.
+- On control API restart, executable, complete UUID-scoped arguments, and the persisted process birth time identify an active local runner. Recovery never sends a numeric signal to an orphan PID: it writes an exclusive `.control-stop-request` inside that runner's assigned artifact directory and waits for the matching process to exit. The controlled Python runner checks this request between bounded work units. A mismatched PID is left untouched, and unreadable, ambiguous, or uncooperative identities make the API refuse startup rather than record a false terminal state. Reconciled local runs are then marked failed because supervision cannot be reattached. Queued submissions interrupted before any runner was spawned are marked failed only when the identity scan can rule out a spawned runner. Running Flower experiments reconcile against their internal Flower run IDs and resume status polling.
+- `flower-secaggplus` configs may be recorded for experiment planning, but start returns `409` until the separate Phase 7 aggregate-only adapter exists.
 - The server maps each observed Flower source node ID through the run's authenticated deployment/partition transport manifest to a logical client ID such as `client-00`. Flower does not expose SuperNode `node-config` in the server-side node listing, so the binding is provisioned out of band; unknown, duplicate, or remapped identities fail the run, and client-reported IDs are not trusted for TDAW.
 - TDAW history is scoped by project `run_id` plus logical client ID. Long-lived SuperNodes never carry trust state across experiments.
 - Container or node loss is recorded as dropout/infrastructure failure. It must not be synthesized into a detector-positive client decision.
 
 The long-lived federation is deployment infrastructure and is prepared independently through Docker Compose/OrbStack. Readiness is a prerequisite for accepting a Flower start request; image build and container startup do not contribute to experiment round timing.
+
+Flower's submission boundary is not idempotent by project UUID. Therefore, a process or host crash after Flower has accepted a run but before its returned ID reaches PostgreSQL is an irreducible external-system window in this phase. Closing that window requires a Flower-supported idempotency key or lookup by project UUID; the implemented compensation protocol covers ambiguous database commits and all failures after the returned ID can be retained.
 
 `RoundMetric` mirrors the aggregation method/variant/backend, detector object, oracle distance, and named timing breakdown from `round_aggregated`. `ClientDecision` always includes `weight_is_defined`; consumers must not interpret the numeric `weight` placeholder as a contribution when that flag is false.
 

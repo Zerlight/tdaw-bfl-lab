@@ -9,7 +9,7 @@ Generated for the NUS summer workshop prototype. This file separates **present s
 - PyO3/maturin bridge source exposing TDAW and robust baseline aggregation.
 - Single-process Python MNIST runner with deterministic partitions, attacks, server validation, events, summaries, and baseline selection.
 - Implemented Flower visible-update adapter plus a documented long-lived Compose federation; SecAgg+ remains an unimplemented aggregate-only placeholder.
-- Rust Axum lifecycle API scaffold.
+- Durable Rust Axum control API with PostgreSQL/SQLx lifecycle metadata, local-process supervision, Flower submission boundaries, and filesystem artifact queries.
 - Next.js dashboard scaffold using SWR, ECharts, React Hook Form, Zod, TanStack Table only, and generated coss UI source components.
 - mise tasks, committed lockfiles, example configs, schemas, CI scaffold, and repository validation script.
 
@@ -35,7 +35,7 @@ On macOS arm64 under the pinned mise toolchain:
 - frozen bootstrap and the PyO3 editable extension build pass;
 - repository validation and environment doctor pass, including Flower, CPU-only PyTorch, torchvision, and the Rust bridge;
 - Rust formatting, Clippy with warnings denied, workspace tests, and native core/API builds pass;
-- Python formatting, Ruff, strict mypy, and all 200 tests pass;
+- Python formatting, Ruff, strict mypy, and all 202 tests pass;
 - Next.js formatting, ESLint, typecheck, and production build pass;
 - the deterministic five-round MNIST sign-flip smoke experiment completes, records a clean Git commit and environment, and its six artifacts and 47 schema-valid events pass the automatic verifier;
 - named data/model/training/attack seed streams reproduce the same partition, attacker, selections, model checksums, and scientific summary across companion runs, and the partition manifest records calibration class balance;
@@ -46,8 +46,10 @@ On macOS arm64 under the pinned mise toolchain:
 - both CPU-only Flower images install the non-development app from the committed lock and import Flower 1.32.1, PyTorch 2.13.0+cpu, and the server-side Rust extension; the insecure smoke federation reaches six healthy services with exactly five online SuperNodes;
 - the authenticated readiness boundary has 22 focused tests covering the topology/map/key/registration/live-node/Compose join and rejects PostgreSQL credentials, Docker Engine access, identity drift, offline nodes, or server-only SuperNode mounts;
 - `flwr build --app apps/federation` packages a valid format-1 FAB with the selected MIT License and the Flower 1.32.1-compatible dependency range; authenticated run submission remains a Phase 5 control-plane acceptance check.
+- the control API's 3 isolated SQLx store tests and 5 HTTP/lifecycle integration tests pass against loopback PostgreSQL, a sanitized stub child process, artifact-scoped cooperative orphan recovery, durable Flower start compensation, retained untracked-submission retries, and a stub Flower submit/cancel/status boundary;
+- the standard PostgreSQL 18.4 Compose service binds to loopback, uses a named volume, and reaches healthy status under the local Docker/OrbStack-compatible workflow.
 
-The target-machine setup baseline, priority P1 experiment-coverage slice, and Flower adapter/runtime infrastructure are verified through FAB packaging, including the locked deployment images and executable authenticated-readiness policy. Live authenticated TLS provisioning, Phase 5 control API submission, dashboard integration, and SecAgg+ remain tracked in `TASKS.md`.
+The target-machine setup baseline, priority P1 experiment-coverage slice, Flower adapter/runtime infrastructure, and Phase 5 control lifecycle are verified through their deterministic and isolated boundaries. Live authenticated TLS provisioning/run submission, dashboard integration, and SecAgg+ remain tracked in `TASKS.md`.
 
 ## First Codex objective
 

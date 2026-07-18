@@ -29,11 +29,12 @@ class EventWriter:
     run_id: str
     run_dir: Path
     emit_stdout: bool = True
+    allow_existing_dir: bool = False
 
     def __post_init__(self) -> None:
-        self.run_dir.mkdir(parents=True, exist_ok=False)
+        self.run_dir.mkdir(parents=True, exist_ok=self.allow_existing_dir)
         self._events_path = self.run_dir / "events.jsonl"
-        self._handle = self._events_path.open("a", encoding="utf-8", buffering=1)
+        self._handle = self._events_path.open("x", encoding="utf-8", buffering=1)
 
     def close(self) -> None:
         self._handle.close()

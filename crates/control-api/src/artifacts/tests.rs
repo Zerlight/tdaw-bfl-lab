@@ -1,0 +1,442 @@
+use super::*;
+use serde_json::json;
+use std::io::Write;
+
+struct TestRun {
+    root: PathBuf,
+    run: PathBuf,
+}
+
+impl TestRun {
+    fn new() -> Self {
+        let root = std::env::temp_dir().join(format!("tdaw-artifacts-{}", uuid::Uuid::new_v4()));
+        let run = root.join("run");
+        fs::create_dir_all(&run).expect("create isolated artifact test directory");
+        Self { root, run }
+    }
+
+    fn artifacts(&self) -> RunArtifacts {
+        RunArtifacts::open(&self.root, &self.run).expect("open test run")
+    }
+
+    fn write_events(&self, events: &[Value]) {
+        let mut file = File::create(self.run.join(EVENTS_ARTIFACT)).expect("create events");
+        for event in events {
+            writeln!(
+                file,
+                "{}",
+                serde_json::to_string(event).expect("serialize event")
+            )
+            .expect("write event");
+        }
+    }
+}
+
+impl Drop for TestRun {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.root).expect("remove isolated artifact test directory");
+    }
+}
+
+fn event(event_type: &str, round: Option<u32>, payload: Value) -> Value {
+    json!({
+        "schema_version": EVENT_SCHEMA_VERSION,
+        "event_id": "52f962b4-196f-4d7f-b9ce-fccf60c46b43",
+        "run_id": "b0dbfb68-7b4a-4bd8-96a3-94b4b874e036",
+        "timestamp_utc": "2026-07-18T01:02:03Z",
+        "event_type": event_type,
+        "round": round,
+        "payload": payload,
+    })
+}
+
+fn detector() -> Value {
+    json!({
+        "available": true,
+        "reason": null,
+        "low_weight_threshold": 0.01,
+        "malicious_support": 1,
+        "honest_support": 4,
+        "honest_rejection_rate": 0.0,
+        "accepted_count": 5,
+        "tpr": 1.0,
+        "fpr": 0.0,
+        "precision": 1.0,
+        "f1": 1.0,
+        "malicious_weight_mass": 0.0,
+        "weight_entropy": 1.2,
+    })
+}
+
+fn timing() -> Value {
+    json!({
+        "model_training": 10.0,
+        "attack_injection": 1.0,
+        "server_validation": 2.0,
+        "aggregation_wall": 3.0,
+        "test_evaluation": 4.0,
+        "round_wall": 20.0,
+        "python_array_conversion": 0.1,
+        "baseline_aggregation": 2.0,
+        "baseline_total_wall": 3.0,
+    })
+}
+
+fn aggregated(round: u32) -> Value {
+    event(
+        "round_aggregated",
+        Some(round),
+        json!({
+            "aggregation_method": "fedavg",
+            "aggregation_variant": null,
+            "aggregation_backend": "numpy",
+            "accepted_count": 5,
+            "rejected_count": 0,
+            "used_fallback": false,
+            "detector": detector(),
+            "diagnostics": {},
+            "oracle_honest_mean_distance": 0.25,
+            "timing_ms": timing(),
+            "approximate_communication_bytes": 1000,
+        }),
+    )
+}
+
+fn test_evaluation(round: u32, accuracy: f64) -> Value {
+    event(
+        "evaluation",
+        Some(round),
+        json!({
+            "split": "test",
+            "loss": 0.5,
+            "accuracy": accuracy,
+            "examples": 100,
+            "duration_ms": 4.0,
+        }),
+    )
+}
+
+#[test]
+fn joins_complete_metrics_and_applies_after_round() {
+    let test_run = TestRun::new();
+    test_run.write_events(&[
+        aggregated(1),
+        test_evaluation(1, 0.8),
+        aggregated(2),
+        test_evaluation(2, 0.9),
+        aggregated(3),
+    ]);
+
+    let metrics = test_run.artifacts().metrics(1).expect("query metrics");
+
+    assert_eq!(metrics.len(), 1);
+    assert_eq!(metrics[0].round, 2);
+    assert_eq!(metrics[0].test_accuracy, 0.9);
+    assert_eq!(metrics[0].aggregation_method, AggregationMethod::Fedavg);
+}
+
+#[test]
+fn malformed_event_reports_file_line_column_and_context() {
+    let test_run = TestRun::new();
+    let mut file = File::create(test_run.run.join(EVENTS_ARTIFACT)).expect("create events");
+    writeln!(file, "{}", aggregated(1)).expect("write first event");
+    writeln!(file, "{{\"schema_version\":").expect("write malformed event");
+
+    let error = test_run
+        .artifacts()
+        .metrics(0)
+        .expect_err("reject malformed event");
+    let message = error.to_string();
+    assert_eq!(error.kind(), ArtifactErrorKind::InvalidData);
+    assert!(message.contains("events.jsonl line 2, column"));
+    assert!(message.contains("decoding event envelope"));
+}
+
+#[test]
+fn oversized_event_line_is_rejected_without_an_unbounded_read() {
+    let test_run = TestRun::new();
+    let mut file = File::create(test_run.run.join(EVENTS_ARTIFACT)).expect("create events");
+    file.write_all(&vec![b'x'; MAX_EVENT_LINE_BYTES + 1])
+        .expect("write oversized line");
+
+    let error = test_run
+        .artifacts()
+        .metrics(0)
+        .expect_err("reject oversized event line");
+
+    assert_eq!(error.kind(), ArtifactErrorKind::InvalidData);
+    assert!(error.to_string().contains("event exceeds"));
+}
+
+#[test]
+fn client_projection_rejects_values_outside_openapi_ranges() {
+    let test_run = TestRun::new();
+    let mut payload = json!({
+        "client_id": "client-00",
+        "sample_count": 50,
+        "is_malicious_ground_truth": false,
+        "is_configured_malicious_client": false,
+        "attack_type_ground_truth": "none",
+        "accepted": true,
+        "reason_codes": [],
+        "component_scores": {
+            "norm": 2.0,
+            "direction": 0.0,
+            "sign": 0.0,
+            "temporal": 0.0,
+            "validation": 0.0,
+        },
+        "anomaly_score": 0.0,
+        "anomaly_innovation": 0.0,
+        "trust": 1.0,
+        "weight": 1.0,
+        "weight_is_defined": true,
+        "fingerprint": null,
+        "training": {},
+    });
+    test_run.write_events(&[event("client_decision", Some(1), payload.clone())]);
+    let component_error = test_run
+        .artifacts()
+        .clients(1)
+        .expect_err("reject out-of-range component score");
+    assert!(
+        component_error
+            .to_string()
+            .contains("component_scores.norm")
+    );
+
+    payload["component_scores"]["norm"] = json!(0.0);
+    payload["fingerprint"] = json!({"finite_ratio": 2.0});
+    test_run.write_events(&[event("client_decision", Some(1), payload)]);
+    let fingerprint_error = test_run
+        .artifacts()
+        .clients(1)
+        .expect_err("reject out-of-range fingerprint");
+    assert!(
+        fingerprint_error
+            .to_string()
+            .contains("fingerprint.finite_ratio")
+    );
+}
+
+#[test]
+fn client_projection_cannot_return_model_updates() {
+    let test_run = TestRun::new();
+    test_run.write_events(&[event(
+        "client_decision",
+        Some(2),
+        json!({
+            "client_id": "client-03",
+            "sample_count": 50,
+            "is_malicious_ground_truth": true,
+            "is_configured_malicious_client": true,
+            "attack_type_ground_truth": "sign_flip",
+            "accepted": false,
+            "reason_codes": ["high_anomaly"],
+            "component_scores": {
+                "norm": 1.0,
+                "direction": 0.9,
+                "sign": 0.8,
+                "temporal": 0.7,
+                "validation": 0.6,
+            },
+            "anomaly_score": 0.9,
+            "anomaly_innovation": 0.4,
+            "trust": 0.2,
+            "weight": 0.0,
+            "weight_is_defined": true,
+            "fingerprint": {
+                "log_l2_norm": 2.0,
+                "model_update": [1.0, 2.0, 3.0],
+            },
+            "training": {"local_loss": 2.0},
+            "model_update": [1.0, 2.0, 3.0],
+        }),
+    )]);
+
+    let clients = test_run.artifacts().clients(2).expect("query clients");
+    let encoded = serde_json::to_value(&clients).expect("serialize response");
+    let encoded = encoded.to_string();
+
+    assert_eq!(clients.len(), 1);
+    assert_eq!(clients[0].client_id, "client-03");
+    assert!(!encoded.contains("model_update"));
+    assert!(!encoded.contains("training"));
+}
+
+#[test]
+fn schema_errors_do_not_echo_artifact_values() {
+    let test_run = TestRun::new();
+    test_run.write_events(&[event(
+        "client_decision",
+        Some(1),
+        json!({
+            "client_id": "client-00",
+            "sample_count": 50,
+            "is_malicious_ground_truth": false,
+            "is_configured_malicious_client": false,
+            "attack_type_ground_truth": "none",
+            "accepted": true,
+            "reason_codes": [],
+            "component_scores": ["sensitive-update-value"],
+            "anomaly_score": 0.0,
+            "anomaly_innovation": 0.0,
+            "trust": 0.8,
+            "weight": 1.0,
+            "weight_is_defined": true,
+            "fingerprint": null,
+            "training": {},
+        }),
+    )]);
+
+    let error = test_run
+        .artifacts()
+        .clients(1)
+        .expect_err("reject invalid event schema");
+    let message = error.to_string();
+
+    assert!(message.contains("validating event schema"));
+    assert!(!message.contains("sensitive-update-value"));
+}
+
+#[test]
+fn samples_are_explicitly_unavailable_without_bounded_artifact() {
+    let test_run = TestRun::new();
+
+    let error = test_run
+        .artifacts()
+        .samples()
+        .expect_err("sample artifact is absent");
+
+    assert_eq!(error.kind(), ArtifactErrorKind::NotFound);
+    assert_eq!(error.to_string(), "samples.json is not available");
+}
+
+#[test]
+fn joins_curated_samples_with_partition_metadata() {
+    let test_run = TestRun::new();
+    fs::write(
+        test_run.run.join(SAMPLES_ARTIFACT),
+        serde_json::to_vec(&json!({
+            "schema_version": SAMPLE_SCHEMA_VERSION,
+            "samples": [{
+                "id": "client-00-example-0",
+                "client_id": "client-00",
+                "label": 7,
+                "width": 2,
+                "height": 2,
+                "pixels": [0.0, 0.5, 1.0, 0.25],
+                "transformation": null,
+            }],
+        }))
+        .expect("serialize samples"),
+    )
+    .expect("write samples");
+    fs::write(
+        test_run.run.join(PARTITION_MANIFEST_ARTIFACT),
+        serde_json::to_vec(&json!({
+            "clients": {
+                "client-00": {
+                    "sample_count": 500,
+                    "label_histogram": [50, 50, 50, 50, 50, 50, 50, 50, 50, 50],
+                    "indices_sha256": "not-returned",
+                }
+            }
+        }))
+        .expect("serialize manifest"),
+    )
+    .expect("write manifest");
+
+    let catalog = test_run.artifacts().samples().expect("query samples");
+
+    assert_eq!(catalog.samples.len(), 1);
+    assert_eq!(catalog.clients[0].sample_count, 500);
+    assert_eq!(catalog.clients[0].label_histogram, [50; 10]);
+
+    fs::write(
+        test_run.run.join(SAMPLES_ARTIFACT),
+        serde_json::to_vec(&json!({
+            "schema_version": SAMPLE_SCHEMA_VERSION,
+            "samples": [{
+                "id": "",
+                "client_id": "client-00",
+                "label": 7,
+                "width": 1,
+                "height": 1,
+                "pixels": [0.0],
+            }],
+        }))
+        .expect("serialize invalid samples"),
+    )
+    .expect("write invalid samples");
+    let error = test_run
+        .artifacts()
+        .samples()
+        .expect_err("reject empty sample ID");
+    assert!(error.to_string().contains("sample id must not be empty"));
+
+    fs::write(
+        test_run.run.join(SAMPLES_ARTIFACT),
+        serde_json::to_vec(&json!({
+            "schema_version": SAMPLE_SCHEMA_VERSION,
+            "samples": [{
+                "id": "sample-0",
+                "client_id": "",
+                "label": 7,
+                "width": 1,
+                "height": 1,
+                "pixels": [0.0],
+            }],
+        }))
+        .expect("serialize invalid samples"),
+    )
+    .expect("write invalid samples");
+    let error = test_run
+        .artifacts()
+        .samples()
+        .expect_err("reject empty sample client ID");
+    assert!(error.to_string().contains("client_id must not be empty"));
+}
+
+#[test]
+fn artifact_listing_omits_unapproved_files_and_paths() {
+    let test_run = TestRun::new();
+    fs::write(test_run.run.join("summary.json"), b"{}\n").expect("write summary");
+    fs::write(test_run.run.join("full-model-update.json"), b"[1, 2, 3]\n")
+        .expect("write forbidden artifact");
+
+    let artifacts = test_run.artifacts().artifacts().expect("list artifacts");
+
+    assert_eq!(artifacts.len(), 1);
+    assert_eq!(artifacts[0].name, "summary.json");
+}
+
+#[test]
+fn run_directory_must_resolve_below_data_root() {
+    let test_run = TestRun::new();
+    let outside = std::env::temp_dir().join(format!("tdaw-outside-{}", uuid::Uuid::new_v4()));
+    fs::create_dir(&outside).expect("create outside directory");
+
+    let error = RunArtifacts::open(&test_run.root, &outside).expect_err("reject traversal");
+
+    fs::remove_dir(&outside).expect("remove outside directory");
+    assert_eq!(error.kind(), ArtifactErrorKind::UnsafePath);
+}
+
+#[cfg(unix)]
+#[test]
+fn event_query_does_not_follow_artifact_symlinks() {
+    use std::os::unix::fs::symlink;
+
+    let test_run = TestRun::new();
+    let outside = test_run.root.join("outside-events.jsonl");
+    fs::write(&outside, "[]\n").expect("write outside event file");
+    symlink(&outside, test_run.run.join(EVENTS_ARTIFACT)).expect("link outside event file");
+
+    let error = test_run
+        .artifacts()
+        .metrics(0)
+        .expect_err("reject event symlink");
+
+    assert_eq!(error.kind(), ArtifactErrorKind::UnsafePath);
+}

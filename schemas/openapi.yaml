@@ -3,9 +3,10 @@ info:
   title: TDAW-BFL experiment control API
   version: 0.1.0
   description: >-
-    Local workshop control plane. The startup implementation provides lifecycle
-    scaffolding; PostgreSQL/SQLx persistence through Docker Compose or OrbStack,
-    process supervision, and live metric queries are P1 tasks.
+    Durable local workshop control plane. PostgreSQL owns experiment lifecycle
+    metadata while versioned run artifacts remain on disk. Local runs use one
+    supervised process with explicit arguments; Flower runs are submitted to an
+    already-running federation without Docker Engine access.
 servers:
   - url: http://127.0.0.1:8787
 paths:
@@ -17,13 +18,13 @@ paths:
           description: Service health
           content:
             application/json:
-              schema:
-                type: object
-                required: [status, service, persistence]
-                properties:
-                  status: { type: string }
-                  service: { type: string }
-                  persistence: { type: string }
+              schema: { $ref: "#/components/schemas/Health" }
+        "503":
+          description: PostgreSQL is unavailable
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/v1/experiments:
     get:
       operationId: listExperiments
@@ -35,6 +36,9 @@ paths:
               schema:
                 type: array
                 items: { $ref: "#/components/schemas/Experiment" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
     post:
       operationId: createExperiment
       requestBody:
@@ -49,6 +53,9 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Experiment" }
         "400": { $ref: "#/components/responses/BadRequest" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/v1/experiments/{id}:
     parameters:
       - $ref: "#/components/parameters/ExperimentId"
@@ -61,45 +68,67 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Experiment" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/v1/experiments/{id}/start:
     parameters:
       - $ref: "#/components/parameters/ExperimentId"
     post:
       operationId: startExperiment
       description: >-
-        Target behavior: spawn one local-research runner or submit a run to the
-        already-running Flower federation. Never creates training containers.
+        Validates the persisted config, reserves a unique artifact directory,
+        then spawns one local-research runner or submits to the already-running
+        Flower federation. Never creates training containers. SecAgg+ remains
+        unavailable until the separate aggregate-only adapter is implemented.
       responses:
         "200":
-          description: Experiment queued
+          description: Experiment running with its execution identity durably persisted
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Experiment" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/v1/experiments/{id}/stop:
     parameters:
       - $ref: "#/components/parameters/ExperimentId"
     post:
       operationId: stopExperiment
       description: >-
-        Target behavior: stop the tracked local runner or cancel the tracked
+        Stops the tracked local runner or cancels the tracked
         Flower run without tearing down shared federation infrastructure.
+        Terminal records are returned unchanged. A transient boundary failure
+        is retryable through the same endpoint.
       responses:
         "200":
-          description: Experiment marked stopped
+          description: Experiment stopped, or its existing terminal record
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Experiment" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/v1/experiments/{id}/metrics:
     parameters:
       - $ref: "#/components/parameters/ExperimentId"
       - in: query
         name: after_round
-        schema: { type: integer, minimum: 0, default: 0 }
+        schema: { type: integer, minimum: 0, maximum: 4294967295, default: 0 }
+      - $ref: "#/components/parameters/Limit"
     get:
       operationId: getExperimentMetrics
-      description: P1 target endpoint populated from JSONL events.
+      description: >-
+        Returns complete round metrics projected from version 2 JSONL events.
+        A run without events returns an empty array. Results are ordered by round
+        ascending.
       responses:
         "200":
           description: Derived per-round metrics only
@@ -108,16 +137,29 @@ paths:
               schema:
                 type: array
                 items: { $ref: "#/components/schemas/RoundMetric" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/v1/experiments/{id}/clients:
     parameters:
       - $ref: "#/components/parameters/ExperimentId"
       - in: query
         name: round
         required: true
-        schema: { type: integer, minimum: 1 }
+        schema: { type: integer, minimum: 1, maximum: 4294967295 }
+      - in: query
+        name: offset
+        schema: { type: integer, minimum: 0, maximum: 1000000, default: 0 }
+      - $ref: "#/components/parameters/Limit"
     get:
       operationId: getClientDecisions
-      description: P1 target endpoint. Never returns full model updates.
+      description: >-
+        Returns bounded scalar decision evidence projected from version 2 JSONL
+        events. Never returns full model updates. A run without events returns an
+        empty array. Results are ordered by client_id ascending.
       responses:
         "200":
           description: Per-client derived decision evidence
@@ -126,30 +168,132 @@ paths:
               schema:
                 type: array
                 items: { $ref: "#/components/schemas/ClientDecision" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/experiments/{id}/samples:
+    parameters:
+      - $ref: "#/components/parameters/ExperimentId"
+    get:
+      operationId: getExperimentSamples
+      description: >-
+        Returns only explicitly curated bounded display samples plus
+        manifest-derived client distributions. Missing samples fail explicitly.
+      responses:
+        "200":
+          description: Bounded sample catalog
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SampleCatalog" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/UnprocessableEntity" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/experiments/{id}/artifacts:
+    parameters:
+      - $ref: "#/components/parameters/ExperimentId"
+    get:
+      operationId: listExperimentArtifacts
+      description: >-
+        Lists allowlisted artifact basenames, media types, and sizes. Filesystem
+        paths and artifact contents are never returned by this endpoint.
+      responses:
+        "200":
+          description: Safe artifact metadata, or an empty array before start
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ArtifactMetadata" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "500": { $ref: "#/components/responses/InternalError" }
+        "503": { $ref: "#/components/responses/ServiceUnavailable" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
 components:
   parameters:
     ExperimentId:
       in: path
       name: id
       required: true
-      schema: { type: string, format: uuid }
+      schema:
+        type: string
+        format: uuid
+        pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+      description: Canonical lowercase project run UUID.
+    Limit:
+      in: query
+      name: limit
+      schema: { type: integer, minimum: 1, maximum: 500, default: 100 }
   schemas:
+    Health:
+      type: object
+      additionalProperties: false
+      required: [status, service, persistence]
+      properties:
+        status: { type: string, enum: [ok, unavailable] }
+        service: { type: string, const: control-api }
+        persistence: { type: string, const: postgresql }
     CreateExperiment:
       type: object
       additionalProperties: false
       required: [name, config]
       properties:
-        name: { type: string, minLength: 1 }
-        config: { type: object, additionalProperties: true }
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+          pattern: "^[A-Za-z0-9._-](?:[A-Za-z0-9 ._-]{0,118}[A-Za-z0-9._-])?$"
+        config:
+          $ref: "#/components/schemas/ControlExperimentConfig"
+    ControlExperimentConfig:
+      allOf:
+        - $ref: "./experiment.schema.json"
+        - type: object
+          properties:
+            run:
+              type: object
+              properties:
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 120
+                  pattern: "^[A-Za-z0-9 ._-]+$"
+                output_dir:
+                  $ref: "#/components/schemas/ControlRelativePath"
+            data:
+              type: object
+              properties:
+                root:
+                  $ref: "#/components/schemas/ControlRelativePath"
+    ControlRelativePath:
+      type: string
+      minLength: 1
+      allOf:
+        - not: { pattern: "^/" }
+        - not: { pattern: "(^|/)\\.\\.(/|$)" }
     Experiment:
       type: object
+      additionalProperties: false
       required: [id, name, status, config, created_at_utc, updated_at_utc]
       properties:
-        id: { type: string, format: uuid }
+        id:
+          type: string
+          format: uuid
+          pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
         name: { type: string }
         status:
+          type: string
           enum: [draft, queued, running, completed, failed, stopped]
-        config: { type: object, additionalProperties: true }
+        config:
+          type: object
+          additionalProperties: true
+          description: Original validated public config; execution identifiers are excluded.
         created_at_utc: { type: string, format: date-time }
         updated_at_utc: { type: string, format: date-time }
     RoundMetric:
@@ -164,6 +308,7 @@ components:
         - detector
         - oracle_honest_mean_distance
         - timing_ms
+        - approximate_communication_bytes
       properties:
         round: { type: integer, minimum: 1 }
         test_accuracy: { type: number, minimum: 0, maximum: 1 }
@@ -181,7 +326,22 @@ components:
         approximate_communication_bytes: { type: integer, minimum: 0 }
     ClientDecision:
       type: object
-      required: [client_id, accepted, anomaly_score, trust, weight, weight_is_defined]
+      additionalProperties: false
+      required:
+        - client_id
+        - sample_count
+        - is_malicious_ground_truth
+        - is_configured_malicious_client
+        - attack_type_ground_truth
+        - accepted
+        - reason_codes
+        - component_scores
+        - anomaly_score
+        - anomaly_innovation
+        - trust
+        - weight
+        - weight_is_defined
+        - fingerprint
       properties:
         client_id:
           type: string
@@ -194,7 +354,7 @@ components:
         reason_codes:
           type: array
           items: { type: string }
-        component_scores: { type: object, additionalProperties: true }
+        component_scores: { $ref: "#/components/schemas/ComponentScores" }
         anomaly_score: { type: number, minimum: 0, maximum: 1 }
         anomaly_innovation: { type: number }
         trust: { type: number, minimum: 0, maximum: 1 }
@@ -206,7 +366,43 @@ components:
         weight_is_defined:
           type: boolean
           description: False when the aggregator has no meaningful per-client contribution weight.
-        fingerprint: { type: [object, "null"], additionalProperties: true }
+        fingerprint:
+          oneOf:
+            - $ref: "#/components/schemas/Fingerprint"
+            - type: "null"
+    ComponentScores:
+      type: object
+      additionalProperties: false
+      required: [norm, direction, sign, temporal, validation]
+      properties:
+        norm: { type: number, minimum: 0, maximum: 1 }
+        direction: { type: number, minimum: 0, maximum: 1 }
+        sign: { type: number, minimum: 0, maximum: 1 }
+        temporal: { type: number, minimum: 0, maximum: 1 }
+        validation: { type: number, minimum: 0, maximum: 1 }
+    Fingerprint:
+      type: object
+      additionalProperties: false
+      required:
+        - l2_norm
+        - log_l2_norm
+        - mean_abs
+        - max_abs
+        - cosine_to_reference
+        - sign_agreement
+        - temporal_distance
+        - validation_loss_delta
+        - finite_ratio
+      properties:
+        l2_norm: { type: [number, "null"], minimum: 0 }
+        log_l2_norm: { type: [number, "null"] }
+        mean_abs: { type: [number, "null"], minimum: 0 }
+        max_abs: { type: [number, "null"], minimum: 0 }
+        cosine_to_reference: { type: [number, "null"], minimum: -1, maximum: 1 }
+        sign_agreement: { type: [number, "null"], minimum: 0, maximum: 1 }
+        temporal_distance: { type: [number, "null"], minimum: 0 }
+        validation_loss_delta: { type: [number, "null"] }
+        finite_ratio: { type: [number, "null"], minimum: 0, maximum: 1 }
     AggregationVariant:
       type: [string, "null"]
       enum: [full, fingerprint_only, temporal_ema, null]
@@ -274,18 +470,106 @@ components:
         rust_output_json_serialization: { type: number, minimum: 0 }
         baseline_aggregation: { type: number, minimum: 0 }
         baseline_total_wall: { type: number, minimum: 0 }
+    ArtifactMetadata:
+      type: object
+      additionalProperties: false
+      required: [name, media_type, size_bytes]
+      properties:
+        name:
+          type: string
+          description: Allowlisted basename, never a filesystem path.
+        media_type: { type: string }
+        size_bytes: { type: integer, minimum: 0 }
+    SampleCatalog:
+      type: object
+      additionalProperties: false
+      required: [schema_version, clients, samples]
+      properties:
+        schema_version: { type: string, const: 1.0.0 }
+        clients:
+          type: array
+          items: { $ref: "#/components/schemas/ClientSampleSummary" }
+        samples:
+          type: array
+          description: >-
+            Explicitly curated browser-display samples. IDs are unique, every
+            client_id exists in the partition manifest, and each client has at
+            most three entries.
+          items: { $ref: "#/components/schemas/DigitSample" }
+    ClientSampleSummary:
+      type: object
+      additionalProperties: false
+      required: [client_id, sample_count, label_histogram]
+      properties:
+        client_id: { type: string }
+        sample_count: { type: integer, minimum: 0 }
+        label_histogram:
+          type: array
+          minItems: 10
+          maxItems: 10
+          items: { type: integer, minimum: 0 }
+    DigitSample:
+      type: object
+      additionalProperties: false
+      required: [id, client_id, label, width, height, pixels]
+      properties:
+        id: { type: string, minLength: 1 }
+        client_id: { type: string, minLength: 1 }
+        label: { type: integer, minimum: 0, maximum: 9 }
+        width: { type: integer, minimum: 1, maximum: 28 }
+        height: { type: integer, minimum: 1, maximum: 28 }
+        pixels:
+          type: array
+          description: Exactly width multiplied by height row-major values.
+          maxItems: 784
+          items: { type: number, minimum: 0, maximum: 1 }
+        transformation: { type: string }
+    ErrorEnvelope:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            details: { type: object, additionalProperties: true }
   responses:
     BadRequest:
       description: Invalid request
       content:
         application/json:
-          schema:
-            type: object
-            additionalProperties: true
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
     NotFound:
-      description: Experiment not found
+      description: Experiment or requested artifact not found
       content:
         application/json:
-          schema:
-            type: object
-            additionalProperties: true
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    Conflict:
+      description: Lifecycle transition conflicts with durable state
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    UnprocessableEntity:
+      description: A run artifact exists but violates its contract
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    InternalError:
+      description: Trusted control-plane configuration or artifact access failed
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    ServiceUnavailable:
+      description: PostgreSQL, Flower, or a supervised local process boundary is unavailable
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+    MethodNotAllowed:
+      description: HTTP method is not allowed for the matched API route
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/ErrorEnvelope" }

@@ -1,6 +1,6 @@
 # control-api instructions
 
-The current code is a lifecycle scaffold. The target is a local-only Axum API with PostgreSQL/SQLx persistence, a PostgreSQL container run through Docker Compose or OrbStack, and execution-mode-aware run supervision.
+This crate is the local-only Axum control plane with PostgreSQL/SQLx lifecycle persistence, a PostgreSQL container run through Docker Compose or OrbStack, and execution-mode-aware run supervision.
 
 - Never build a shell command from user-provided strings. Use executable plus argument arrays.
 - For `local-research`, supervise exactly one simulator subprocess per experiment.

@@ -14,7 +14,7 @@ The platform simulates multiple MNIST clients that train locally and send model 
 4. `docs/00-project-brief.md` through `docs/07-codex-execution-plan.md`.
 5. `TASKS.md` — prioritized implementation backlog.
 
-## Proposed vertical slice
+## Vertical slice
 
 ```text
 MNIST partitions
@@ -28,13 +28,13 @@ MNIST partitions
     -> Next.js experiment dashboard
 ```
 
-## Target execution topology
+## Execution topology
 
-The deterministic `local-research` runner and the `flower-visible` adapter/deployment are implemented. Authenticated run submission through the durable control API remains priority P1 work.
+The deterministic `local-research` runner, `flower-visible` adapter/deployment, and durable PostgreSQL-backed control lifecycle are implemented. A live authenticated Flower run remains a deployment acceptance check; the control boundary itself is covered with a deterministic stub.
 
-`local-research` will remain the scientific reference: one Python process runs every logical client with deterministic selection, partitions, and seed streams. `flower-visible` will be the deployment comparison: a long-lived Docker Compose federation, compatible with OrbStack, contains one Flower SuperLink and one explicitly configured SuperNode per logical client. Under Flower's default `subprocess` isolation, the SuperLink and every SuperNode auto-start a SuperExec in the same container environment to manage run-scoped ServerApp/ClientApp processes. An optional full `process` profile will use one external server-side SuperExec plus one external client-side SuperExec per SuperNode when stronger runtime separation is being measured.
+`local-research` remains the scientific reference: one Python process runs every logical client with deterministic selection, partitions, and seed streams. `flower-visible` is the deployment comparison: a long-lived Docker Compose federation, compatible with OrbStack, contains one Flower SuperLink and one explicitly configured SuperNode per logical client. Under Flower's default `subprocess` isolation, the SuperLink and every SuperNode auto-start a SuperExec in the same container environment to manage run-scoped ServerApp/ClientApp processes. An optional full `process` profile uses one external server-side SuperExec plus one external client-side SuperExec per SuperNode when stronger runtime separation is being measured.
 
-The control API will supervise one local runner or submit/cancel a run against the existing Flower federation. It will not create containers per round or receive the Docker Engine socket. Only the Rust control API will receive PostgreSQL credentials. The local runner or ServerApp will receive its unique artifact path and write resolved configs, JSONL events, summaries, and logs; training nodes will receive neither database credentials nor shared artifact write access.
+The control API supervises one local runner or submits/cancels a run against the existing Flower federation. It does not create containers per round or receive the Docker Engine socket. Only the Rust control API receives PostgreSQL credentials. The local runner or ServerApp receives its unique artifact path and writes resolved configs, JSONL events, summaries, and logs; training nodes receive neither database credentials nor shared artifact write access.
 
 ## Quick start
 
@@ -43,6 +43,8 @@ mise trust
 mise install
 mise run bootstrap
 mise run doctor
+mise run db-up
+mise run test-api-integration
 mise run run-smoke
 ```
 
@@ -53,7 +55,7 @@ mise run api
 mise run web
 ```
 
-The pack contains the Rust algorithm source, a verified local-process MNIST runner, the equivalent Flower visible-update adapter, a long-lived five-SuperNode Compose federation, and API/dashboard scaffolds. On the target macOS arm64 machine, the pinned toolchain, full repository check, Rust bridge, five-round smoke run, Flower synthetic equivalence gate, deployment images, and Compose health checks pass. Authenticated control-plane submission and dashboard integration remain staged. See `PACK_STATUS.md` for the exact verification record.
+The pack contains the Rust algorithm source, a verified local-process MNIST runner, the equivalent Flower visible-update adapter, a long-lived five-SuperNode Compose federation, a durable control API, and a disconnected dashboard scaffold. On the target macOS arm64 machine, the pinned toolchain, Rust bridge, five-round smoke run, Flower synthetic equivalence gate, deployment images, control lifecycle integration suite, and Compose health checks pass. Live authenticated Flower submission and dashboard integration remain staged. See `PACK_STATUS.md` for the exact verification record.
 
 ## Technology choices
 
@@ -63,7 +65,7 @@ The pack contains the Rust algorithm source, a verified local-process MNIST runn
 | Python bridge | PyO3 + maturin (`tdaw-py`) |
 | Training | PyTorch, torchvision, MNIST |
 | Federated orchestration | Flower; visible-update strategy first, SecAgg+ comparison later |
-| Control plane | Rust, Axum; PostgreSQL/SQLx is the target metadata store, run locally with Docker Compose or OrbStack |
+| Control plane | Rust, Axum, PostgreSQL/SQLx metadata, filesystem run artifacts; local PostgreSQL via Docker Compose or OrbStack |
 | Frontend | Next.js, React, SWR, coss UI, TanStack Table only, Apache ECharts |
 | Toolchain | mise, uv, pnpm, Cargo |
 

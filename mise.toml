@@ -31,6 +31,21 @@ run = [
   "uv run --project apps/federation --locked pytest -c apps/federation/pyproject.toml apps/federation/tests",
 ]
 
+[tasks.db-up]
+description = "Start the loopback PostgreSQL control database and wait for health"
+run = "docker compose -f deploy/control/compose.yaml up --detach --wait"
+
+[tasks.db-down]
+description = "Stop the control database without deleting its named volume"
+run = "docker compose -f deploy/control/compose.yaml down"
+
+[tasks.test-api-integration]
+description = "Run isolated PostgreSQL control lifecycle integration tests"
+run = [
+  { task = "db-up" },
+  "env DATABASE_URL=\"${TDAW_DATABASE_URL:-${DATABASE_URL:-postgresql://tdaw:${TDAW_POSTGRES_PASSWORD:-tdaw-local-only}@127.0.0.1:${TDAW_POSTGRES_PORT:-5432}/tdaw}}\" cargo test -p control-api --locked --test postgres_store --test api_lifecycle -- --ignored --test-threads=1",
+]
+
 [tasks.lint-core]
 description = "Lint tdaw-core under the pinned Rust toolchain"
 run = "cargo clippy -p tdaw-core --all-targets --locked -- -D warnings"
@@ -57,7 +72,7 @@ run = "pnpm --dir apps/web build"
 [tasks.bootstrap]
 description = "Install Python and web dependencies, then build the Rust Python extension"
 run = [
-  "mkdir -p .data/runs",
+  "mkdir -p \"$TDAW_DATA_DIR/runs\"",
   "uv sync --project apps/federation --all-groups --locked",
   { task = "bridge-build" },
   "pnpm --dir apps/web install --frozen-lockfile",
@@ -99,6 +114,7 @@ run = [
 description = "Run Rust and Python tests"
 run = [
   "cargo test --workspace --locked",
+  { task = "test-api-integration" },
   { task = "test-python" },
 ]
 
@@ -134,8 +150,11 @@ run = [
 ]
 
 [tasks.api]
-description = "Start the Rust experiment control API"
-run = "cargo run --locked -p control-api"
+description = "Start PostgreSQL, migrate it, and run the Rust experiment control API"
+run = [
+  { task = "db-up" },
+  "env TDAW_DATABASE_URL=\"${TDAW_DATABASE_URL:-${DATABASE_URL:-postgresql://tdaw:${TDAW_POSTGRES_PASSWORD:-tdaw-local-only}@127.0.0.1:${TDAW_POSTGRES_PORT:-5432}/tdaw}}\" cargo run --locked -p control-api",
+]
 
 [tasks.web]
 description = "Start the Next.js dashboard"

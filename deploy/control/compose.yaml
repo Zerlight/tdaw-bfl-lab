@@ -1,0 +1,28 @@
+name: tdaw-control
+
+services:
+  postgres:
+    image: postgres:18.4-alpine3.23
+    environment:
+      POSTGRES_DB: tdaw
+      POSTGRES_PASSWORD: ${TDAW_POSTGRES_PASSWORD:-tdaw-local-only}
+      POSTGRES_USER: tdaw
+    ports:
+      - 127.0.0.1:${TDAW_POSTGRES_PORT:-5432}:5432
+    restart: unless-stopped
+    stop_grace_period: 30s
+    volumes:
+      - type: volume
+        source: postgres-data
+        target: /var/lib/postgresql
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"
+      interval: 2s
+      timeout: 3s
+      retries: 30
+      start_period: 5s
+
+volumes:
+  postgres-data:

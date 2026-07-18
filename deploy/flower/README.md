@@ -37,11 +37,15 @@ The default `compose.yaml` uses Flower's insecure transport and is only a local 
 
 The resolved Compose deployment has no PostgreSQL credentials and no Docker Engine socket.
 
-- SuperLink mounts `.data/runs` read-write at `/app/artifacts` and `.data/flower/run-registry` read-only at `/app/run-registry`.
+- SuperLink mounts `$TDAW_DATA_DIR/runs` read-write at `/app/artifacts` and `$TDAW_DATA_DIR/flower/run-registry` read-only at `/app/run-registry`; the host root defaults to `.data`.
 - SuperLink receives only `TDAW_FLOWER_RUN_REGISTRY=/app/run-registry` for server-side lookup. Each validated `<project-run-uuid>.json` registry entry contains the one absolute `artifact_path` `/app/artifacts/<project-run-uuid>` assigned to that ServerApp; an artifact path is never accepted from shared Flower run config.
 - SuperLink and SuperNodes mount the pre-fetched MNIST cache read-only at `/app/.data/mnist`, matching the committed run configuration relative to the image's `/app` working directory.
 - SuperNodes receive neither the registry nor artifact mount, no server-only path environment value, and no database credentials.
 - Only the Rust control API may write run-registry entries and receive PostgreSQL credentials. It submits against the existing federation; it does not create containers.
+
+Start the API and Flower Compose with the same `TDAW_DATA_DIR`. The registry
+mount targets `/app/run-registry` and `/app/artifacts` are fixed trust-boundary
+paths and are not independently configurable.
 
 The named `superlink-state` volume persists Flower's own state database, including authenticated node registrations. It is not the control-plane PostgreSQL database.
 
@@ -85,7 +89,8 @@ The generated `.fab` is a build artifact and must not be committed. The authenti
 Prerequisites are Docker Engine or OrbStack, Docker Compose v2, and the pinned local Python environment. Pre-fetch MNIST before starting the read-only mounts:
 
 ```bash
-mkdir -p .data/runs .data/flower/run-registry
+mkdir -p "${TDAW_DATA_DIR:-.data}/runs" \
+  "${TDAW_DATA_DIR:-.data}/flower/run-registry"
 uv run --project apps/federation --locked python -c \
   'from torchvision.datasets import MNIST; MNIST(".data/mnist", train=True, download=True); MNIST(".data/mnist", train=False, download=True)'
 ```

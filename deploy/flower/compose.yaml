@@ -70,12 +70,12 @@ services:
         source: superlink-state
         target: /app/state
       - type: bind
-        source: ../../.data/runs
+        source: ${TDAW_DATA_DIR:-../../.data}/runs
         target: /app/artifacts
         bind:
           create_host_path: false
       - type: bind
-        source: ../../.data/flower/run-registry
+        source: ${TDAW_DATA_DIR:-../../.data}/flower/run-registry
         target: /app/run-registry
         read_only: true
         bind:

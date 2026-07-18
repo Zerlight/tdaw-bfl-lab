@@ -1,97 +1,16 @@
-use std::collections::BTreeMap;
 use std::env;
+use std::ffi::OsString;
 use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
-use axum::extract::{Path, State};
-use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
-use axum::{Json, Router};
-use chrono::{DateTime, Utc};
-use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
-use tokio::sync::RwLock;
-use tower_http::cors::CorsLayer;
-use tower_http::trace::TraceLayer;
+use control_api::api::{ControlPlane, ControlPlaneSettings, build_router};
+use control_api::execution::{FlowerCliClient, FlowerCliProgram, LocalRunnerProgram};
+use control_api::registration::{FlowerRegistrationSettings, FlowerRegistrationWriter};
+use control_api::store::PostgresStore;
 use tracing::info;
 use tracing_subscriber::EnvFilter;
-use uuid::Uuid;
-
-#[derive(Clone, Default)]
-struct AppState {
-    experiments: Arc<RwLock<BTreeMap<Uuid, Experiment>>>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-enum ExperimentStatus {
-    Draft,
-    Queued,
-    Running,
-    Completed,
-    Failed,
-    Stopped,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-struct Experiment {
-    id: Uuid,
-    name: String,
-    status: ExperimentStatus,
-    config: Value,
-    created_at_utc: DateTime<Utc>,
-    updated_at_utc: DateTime<Utc>,
-}
-
-#[derive(Debug, Deserialize)]
-struct CreateExperimentRequest {
-    name: String,
-    config: Value,
-}
-
-#[derive(Debug, Serialize)]
-struct HealthResponse {
-    status: &'static str,
-    service: &'static str,
-    persistence: &'static str,
-}
-
-#[derive(Debug)]
-struct ApiError {
-    status: StatusCode,
-    message: String,
-}
-
-impl ApiError {
-    fn not_found(message: impl Into<String>) -> Self {
-        Self {
-            status: StatusCode::NOT_FOUND,
-            message: message.into(),
-        }
-    }
-
-    fn bad_request(message: impl Into<String>) -> Self {
-        Self {
-            status: StatusCode::BAD_REQUEST,
-            message: message.into(),
-        }
-    }
-}
-
-impl IntoResponse for ApiError {
-    fn into_response(self) -> Response {
-        (
-            self.status,
-            Json(json!({
-                "error": {
-                    "message": self.message,
-                }
-            })),
-        )
-            .into_response()
-    }
-}
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -102,110 +21,127 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .init();
 
-    let state = AppState::default();
-    let app = Router::new()
-        .route("/healthz", get(health))
-        .route(
-            "/api/v1/experiments",
-            get(list_experiments).post(create_experiment),
-        )
-        .route("/api/v1/experiments/{id}", get(get_experiment))
-        .route("/api/v1/experiments/{id}/start", post(start_experiment))
-        .route("/api/v1/experiments/{id}/stop", post(stop_experiment))
-        .layer(TraceLayer::new_for_http())
-        .layer(CorsLayer::permissive())
-        .with_state(state);
+    let repository_root = absolute_path(env_path("TDAW_REPO_ROOT", "."))?;
+    let data_root = absolute_path(env_path("TDAW_DATA_DIR", ".data"))?;
+    let database_url = env::var("TDAW_DATABASE_URL")
+        .or_else(|_| env::var("DATABASE_URL"))
+        .map_err(
+            |_| "TDAW_DATABASE_URL must contain the control API's PostgreSQL connection string",
+        )?;
+    let store = PostgresStore::connect(&database_url, 5).await?;
+
+    let local_runner_path = env_path(
+        "TDAW_LOCAL_RUNNER",
+        repository_root.join("apps/federation/.venv/bin/tdaw-local"),
+    );
+    let event_schema = repository_root.join("schemas/event.schema.json");
+    let local_runner = LocalRunnerProgram::new(
+        local_runner_path.into_os_string(),
+        [
+            OsString::from("--event-schema"),
+            event_schema.into_os_string(),
+        ],
+    )?
+    .with_working_directory(&repository_root);
+
+    let flwr_executable = env_path(
+        "TDAW_FLWR_EXECUTABLE",
+        repository_root.join("apps/federation/.venv/bin/flwr"),
+    );
+    let flwr_home = env::var_os("TDAW_FLWR_HOME")
+        .or_else(|| env::var_os("FLWR_HOME"))
+        .map(PathBuf::from)
+        .or_else(|| env::var_os("HOME").map(|home| PathBuf::from(home).join(".flwr")))
+        .ok_or("TDAW_FLWR_HOME or HOME must identify the Flower CLI configuration directory")?;
+    let flower_program = FlowerCliProgram::new(
+        flwr_executable.into_os_string(),
+        repository_root.join("apps/federation"),
+        env::var_os("TDAW_FLOWER_SUPERLINK").unwrap_or_else(|| OsString::from("tdaw-local")),
+        absolute_path(flwr_home)?,
+    )?;
+    let flower = Arc::new(FlowerCliClient::new(
+        flower_program,
+        Duration::from_secs(120),
+    ));
+
+    let registry_directory = data_root.join("flower/run-registry");
+    std::fs::create_dir_all(&registry_directory)?;
+    let registration = FlowerRegistrationWriter::new(FlowerRegistrationSettings {
+        registry_directory,
+        transport_map_path: absolute_path(env_path(
+            "TDAW_FLOWER_TRANSPORT_MAP",
+            data_root.join("flower/transport-node-map.json"),
+        ))?,
+        container_artifact_root: PathBuf::from("/app/artifacts"),
+        flower_version: "1.32.1".to_owned(),
+    })?;
+    let flower_control_directory = data_root.join("flower/control");
+
+    let control = ControlPlane::new(
+        store,
+        ControlPlaneSettings {
+            data_root,
+            local_runner,
+            flower_control_directory,
+            stop_timeout: Duration::from_secs(10),
+            reconciliation_interval: Duration::from_secs(2),
+        },
+        flower,
+        registration,
+    )?;
+    control.initialize_store().await?;
+    control.reconcile_startup().await?;
+    let reconciler = control.spawn_reconciler();
+    let app = build_router(control.clone());
 
     let address: SocketAddr = env::var("TDAW_API_ADDR")
         .unwrap_or_else(|_| "127.0.0.1:8787".to_owned())
         .parse()?;
     let listener = tokio::net::TcpListener::bind(address).await?;
     info!(%address, "TDAW control API listening");
-    axum::serve(listener, app).await?;
+    let server_result = axum::serve(listener, app)
+        .with_graceful_shutdown(shutdown_signal())
+        .await;
+    control.drain_untracked_flower_runs().await;
+    reconciler.abort();
+    server_result?;
     Ok(())
 }
 
-async fn health() -> Json<HealthResponse> {
-    Json(HealthResponse {
-        status: "ok",
-        service: "control-api",
-        persistence: "in-memory scaffold; SQLite/SQLx is P1",
-    })
+fn env_path(key: &str, default: impl AsRef<Path>) -> PathBuf {
+    env::var_os(key)
+        .map(PathBuf::from)
+        .unwrap_or_else(|| default.as_ref().to_owned())
 }
 
-async fn list_experiments(State(state): State<AppState>) -> Json<Vec<Experiment>> {
-    let experiments = state.experiments.read().await;
-    Json(experiments.values().cloned().rev().collect())
+fn absolute_path(path: PathBuf) -> Result<PathBuf, std::io::Error> {
+    if path.is_absolute() {
+        Ok(path)
+    } else {
+        Ok(env::current_dir()?.join(path))
+    }
 }
 
-async fn create_experiment(
-    State(state): State<AppState>,
-    Json(request): Json<CreateExperimentRequest>,
-) -> Result<(StatusCode, Json<Experiment>), ApiError> {
-    let name = request.name.trim();
-    if name.is_empty() {
-        return Err(ApiError::bad_request("experiment name must not be empty"));
-    }
-    if !request.config.is_object() {
-        return Err(ApiError::bad_request("config must be a JSON object"));
-    }
-
-    let now = Utc::now();
-    let experiment = Experiment {
-        id: Uuid::new_v4(),
-        name: name.to_owned(),
-        status: ExperimentStatus::Draft,
-        config: request.config,
-        created_at_utc: now,
-        updated_at_utc: now,
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        tokio::signal::ctrl_c()
+            .await
+            .expect("failed to install Ctrl-C handler");
     };
-    state
-        .experiments
-        .write()
-        .await
-        .insert(experiment.id, experiment.clone());
-    Ok((StatusCode::CREATED, Json(experiment)))
-}
 
-async fn get_experiment(
-    State(state): State<AppState>,
-    Path(id): Path<Uuid>,
-) -> Result<Json<Experiment>, ApiError> {
-    let experiments = state.experiments.read().await;
-    experiments
-        .get(&id)
-        .cloned()
-        .map(Json)
-        .ok_or_else(|| ApiError::not_found(format!("experiment {id} not found")))
-}
+    #[cfg(unix)]
+    let terminate = async {
+        tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+            .expect("failed to install SIGTERM handler")
+            .recv()
+            .await;
+    };
 
-async fn start_experiment(
-    State(state): State<AppState>,
-    Path(id): Path<Uuid>,
-) -> Result<Json<Experiment>, ApiError> {
-    // P1: persist the resolved config, safely spawn the simulator/Flower process,
-    // capture logs, and transition Queued -> Running based on process events.
-    update_status(&state, id, ExperimentStatus::Queued).await
-}
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
 
-async fn stop_experiment(
-    State(state): State<AppState>,
-    Path(id): Path<Uuid>,
-) -> Result<Json<Experiment>, ApiError> {
-    // P1: terminate the tracked child process with a timeout and record its exit.
-    update_status(&state, id, ExperimentStatus::Stopped).await
-}
-
-async fn update_status(
-    state: &AppState,
-    id: Uuid,
-    status: ExperimentStatus,
-) -> Result<Json<Experiment>, ApiError> {
-    let mut experiments = state.experiments.write().await;
-    let experiment = experiments
-        .get_mut(&id)
-        .ok_or_else(|| ApiError::not_found(format!("experiment {id} not found")))?;
-    experiment.status = status;
-    experiment.updated_at_utc = Utc::now();
-    Ok(Json(experiment.clone()))
+    tokio::select! {
+        () = ctrl_c => {},
+        () = terminate => {},
+    }
 }

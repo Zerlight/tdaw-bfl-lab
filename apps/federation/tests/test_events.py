@@ -19,6 +19,17 @@ def test_event_writer_rejects_non_standard_non_finite_json(tmp_path: Path) -> No
     assert (tmp_path / "run" / "events.jsonl").read_text(encoding="utf-8") == ""
 
 
+def test_controlled_event_writer_refuses_to_overwrite_existing_events(tmp_path: Path) -> None:
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    (run_dir / "events.jsonl").write_text("existing\n", encoding="utf-8")
+
+    with pytest.raises(FileExistsError):
+        EventWriter("run-id", run_dir, emit_stdout=False, allow_existing_dir=True)
+
+    assert (run_dir / "events.jsonl").read_text(encoding="utf-8") == "existing\n"
+
+
 def test_environment_snapshot_records_repository_git_state() -> None:
     snapshot = environment_snapshot()
 

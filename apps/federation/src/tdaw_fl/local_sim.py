@@ -14,7 +14,7 @@ import time
 import traceback
 import uuid
 from collections.abc import Sized
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
@@ -53,6 +53,8 @@ from .model import (
 from .seeding import derived_seed
 from .visible import VisibleAggregationSession
 
+_CONTROL_STOP_REQUEST = ".control-stop-request"
+
 
 def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
@@ -62,6 +64,14 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--event-schema",
         help="Validate completed run artifacts against this event schema",
+    )
+    parser.add_argument(
+        "--run-id",
+        help="Canonical project run UUID assigned by the control API",
+    )
+    parser.add_argument(
+        "--artifact-path",
+        help="Existing absolute per-run artifact directory assigned by the control API",
     )
     return parser.parse_args(argv)
 
@@ -76,7 +86,17 @@ def _new_run_dir(config: ExperimentConfig, run_id: str) -> Path:
     return Path(config.run.output_dir) / f"{_safe_slug(config.run.name)}-{timestamp}-{run_id[:8]}"
 
 
-def _run_experiment(config: ExperimentConfig) -> Path:
+def _raise_if_control_stop_requested(run_dir: Path, controlled_run: bool) -> None:
+    if controlled_run and (run_dir / _CONTROL_STOP_REQUEST).is_file():
+        raise InterruptedError("the control API requested this recovered runner to stop")
+
+
+def _run_experiment(
+    config: ExperimentConfig,
+    *,
+    run_id: str | None = None,
+    artifact_path: str | Path | None = None,
+) -> Path:
     if config.execution.mode != "local-research":
         raise ValueError(
             "tdaw-local supports execution.mode='local-research'; Flower modes use staged adapters"
@@ -84,13 +104,48 @@ def _run_experiment(config: ExperimentConfig) -> Path:
 
     set_global_determinism(derived_seed(config.run.seed, "global-runtime"))
     device = resolve_device(config.execution.device)
-    run_id = str(uuid.uuid4())
-    run_dir = _new_run_dir(config, run_id)
-    writer = EventWriter(run_id, run_dir, emit_stdout=config.execution.emit_stdout_events)
+    controlled_run = run_id is not None or artifact_path is not None
+    if controlled_run:
+        if run_id is None or artifact_path is None:
+            raise ValueError("--run-id and --artifact-path must be provided together")
+        parsed_run_id = uuid.UUID(run_id)
+        if str(parsed_run_id) != run_id:
+            raise ValueError("--run-id must be a canonical lowercase UUID")
+        run_dir = Path(artifact_path)
+        if not run_dir.is_absolute():
+            raise ValueError("--artifact-path must be absolute")
+        run_dir = run_dir.resolve(strict=True)
+        if not run_dir.is_dir() or run_dir.name != run_id:
+            raise ValueError("--artifact-path must be an existing directory named by --run-id")
+        reserved_outputs = {
+            "environment.json",
+            "events.jsonl",
+            "malicious-clients.json",
+            "partition-manifest.json",
+            "resolved-config.json",
+            "summary.json",
+        }
+        conflicts = sorted(name for name in reserved_outputs if (run_dir / name).exists())
+        if conflicts:
+            raise FileExistsError(
+                f"controlled artifact directory already contains runner outputs: {conflicts}"
+            )
+        config = replace(config, run=replace(config.run, output_dir=str(run_dir)))
+    else:
+        run_id = str(uuid.uuid4())
+        run_dir = _new_run_dir(config, run_id)
+
+    writer = EventWriter(
+        run_id,
+        run_dir,
+        emit_stdout=config.execution.emit_stdout_events,
+        allow_existing_dir=controlled_run,
+    )
     started = time.perf_counter()
     summary_path = run_dir / "summary.json"
 
     try:
+        _raise_if_control_stop_requested(run_dir, controlled_run)
         resolved_config, resolved_tdaw = resolve_experiment_config(config)
         write_json(run_dir / "resolved-config.json", resolved_config)
         environment = environment_snapshot()
@@ -149,6 +204,7 @@ def _run_experiment(config: ExperimentConfig) -> Path:
         best_accuracy = 0.0
 
         for round_number in range(1, config.training.rounds + 1):
+            _raise_if_control_stop_requested(run_dir, controlled_run)
             round_started = time.perf_counter()
             selected_ids = sample_clients(
                 client_ids,
@@ -190,6 +246,7 @@ def _run_experiment(config: ExperimentConfig) -> Path:
 
             attack_active_this_round = attack_is_active(config.attack, round_number)
             for client_id in selected_ids:
+                _raise_if_control_stop_requested(run_dir, controlled_run)
                 client_dataset = bundle.clients[client_id]
                 client_is_active_malicious = (
                     client_id in malicious_clients and attack_active_this_round
@@ -456,7 +513,11 @@ def _run_experiment(config: ExperimentConfig) -> Path:
 def main(argv: list[str] | None = None) -> None:
     args = _parse_args(argv)
     config = ExperimentConfig.from_file(args.config)
-    run_dir = _run_experiment(config)
+    run_dir = _run_experiment(
+        config,
+        run_id=args.run_id,
+        artifact_path=args.artifact_path,
+    )
     if args.event_schema is not None:
         verify_run_artifacts(run_dir, args.event_schema)
     print(json.dumps({"status": "completed", "run_dir": str(run_dir)}, sort_keys=True))

@@ -38,11 +38,12 @@ Status markers: `[ ]` not started, `[-]` in progress, `[x]` complete. `P0`, `P1`
 
 ## Priority P1 — control API and dashboard
 
-- [ ] Replace the control API in-memory store with PostgreSQL/SQLx migrations and a Docker Compose service compatible with OrbStack.
-- [ ] Persist experiment configs, lifecycle, event file path, summary, and process exit status.
-- [ ] Spawn and stop one local simulator process safely without shell interpolation.
-- [ ] Atomically write the server-only Flower run registration with a control-plane-derived artifact path, submit/cancel against the long-lived federation without mounting the Docker Engine socket or creating per-round containers, and complete one authenticated end-to-end run.
-- [ ] Parse JSONL incrementally and expose paginated metrics/client-decision endpoints.
+- [x] Replace the control API in-memory store with PostgreSQL/SQLx migrations and a Docker Compose service compatible with OrbStack.
+- [x] Persist experiment configs, lifecycle revisions, artifact paths, execution identities, failures, and process exit status; keep summaries and events on disk.
+- [x] Spawn and stop one local simulator process safely without shell interpolation.
+- [x] Atomically write the server-only Flower run registration with a control-plane-derived artifact path and submit/cancel through a stub-tested long-lived-federation boundary without Docker Engine access or per-run containers.
+- [ ] Complete one live authenticated end-to-end Flower run through the control API.
+- [x] Parse JSONL incrementally and expose bounded metrics/client-decision/sample/artifact endpoints.
 - [x] Initialize coss UI, review the generated component/license diff, and replace temporary primitives.
 - [ ] Connect the dashboard to the API with SWR polling.
 - [ ] Implement experiment form, status cards, accuracy/loss charts, timing charts, digit samples, and TanStack client table.

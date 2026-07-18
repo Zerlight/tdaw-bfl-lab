@@ -145,6 +145,8 @@ Tasks:
 - reconcile orphaned processes/runs on startup;
 - implement metrics/client/sample endpoints.
 
+Implementation status (July 2026): PostgreSQL migrations, loopback-only Compose service, durable compare-and-set lifecycle, explicit-argument local supervision, executable/argument/birth-time-verified artifact-scoped orphan stop requests, server-only Flower registration, submit/cancel/status reconciliation with durable start compensation and retained live retries, and safe filesystem artifact projections are implemented. Isolated SQLx tests cover restart durability and constraints; API integration tests use a stub process and stub Flower boundary, including persisted and initially untracked cancellation retries. The dashboard remains disconnected. A live authenticated Flower run is still a deployment acceptance check.
+
 Acceptance:
 
 - create/start/stop/get/list works across API restarts;

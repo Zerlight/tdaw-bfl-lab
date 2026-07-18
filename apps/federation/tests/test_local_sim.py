@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import json
+import uuid
 from pathlib import Path
 
 import numpy as np
+import pytest
 import torch
 from torch.utils.data import TensorDataset
 
@@ -14,7 +16,7 @@ from tdaw_fl.experiment import (
     sample_clients,
     weighted_honest_mean,
 )
-from tdaw_fl.local_sim import _run_experiment
+from tdaw_fl.local_sim import _raise_if_control_stop_requested, _run_experiment
 from tdaw_fl.model import build_model, model_vector
 from tdaw_fl.visible import _tdaw_state_inputs
 
@@ -31,7 +33,19 @@ def test_subset_client_selection_is_deterministic_per_round() -> None:
     assert first != next_round
 
 
-def test_local_fedavg_run_writes_events_and_summary(tmp_path: Path, monkeypatch) -> None:
+def test_controlled_runner_honors_artifact_scoped_stop_request(tmp_path: Path) -> None:
+    _raise_if_control_stop_requested(tmp_path, controlled_run=True)
+    (tmp_path / ".control-stop-request").write_text("stop\n", encoding="utf-8")
+
+    with pytest.raises(InterruptedError, match="control API requested"):
+        _raise_if_control_stop_requested(tmp_path, controlled_run=True)
+
+    _raise_if_control_stop_requested(tmp_path, controlled_run=False)
+
+
+def test_controlled_local_fedavg_run_writes_only_to_assigned_directory(
+    tmp_path: Path, monkeypatch
+) -> None:
     generator = torch.Generator().manual_seed(17)
     images = torch.rand((24, 1, 28, 28), generator=generator)
     labels = torch.arange(24) % 10
@@ -73,11 +87,22 @@ def test_local_fedavg_run_writes_events_and_summary(tmp_path: Path, monkeypatch)
         }
     )
 
-    run_dir = _run_experiment(config)
+    run_id = str(uuid.uuid4())
+    assigned_run_dir = tmp_path / run_id
+    assigned_run_dir.mkdir()
+    run_dir = _run_experiment(
+        config,
+        run_id=run_id,
+        artifact_path=assigned_run_dir,
+    )
     summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
+    resolved = json.loads((run_dir / "resolved-config.json").read_text(encoding="utf-8"))
     events = [json.loads(line) for line in (run_dir / "events.jsonl").read_text().splitlines()]
 
     assert summary["status"] == "completed"
+    assert run_dir == assigned_run_dir.resolve()
+    assert summary["run_id"] == run_id
+    assert resolved["run"]["output_dir"] == str(run_dir)
     assert len(summary["rounds"]) == 2
     assert (run_dir / "resolved-config.json").is_file()
     assert summary["aggregation_variant"] is None
