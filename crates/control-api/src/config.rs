@@ -249,6 +249,7 @@ mod tests {
     fn secaggplus_requires_aggregate_only_fedavg_configuration() {
         let validator = ConfigValidator::new().expect("embedded schema should compile");
         let mut config = valid_config();
+        config["data"]["num_clients"] = json!(3);
         config["execution"]["mode"] = json!("flower-secaggplus");
         config["aggregation"]["method"] = json!("fedavg");
         config["aggregation"]["server_validation"] = json!(false);
@@ -268,6 +269,9 @@ mod tests {
             .expect("aggregate-only fixture should satisfy shared schema");
         assert_eq!(validated.execution_mode().as_str(), "flower-secaggplus");
 
+        config["data"]["num_clients"] = json!(2);
+        assert!(validator.validate(&config).is_err());
+        config["data"]["num_clients"] = json!(3);
         config["aggregation"]["method"] = json!("tdaw");
         assert!(validator.validate(&config).is_err());
     }

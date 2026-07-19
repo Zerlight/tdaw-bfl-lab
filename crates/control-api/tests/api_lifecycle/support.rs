@@ -20,7 +20,7 @@ pub(super) fn config(mode: &str) -> Value {
         "model": {"kind": "mlp_mnist", "hidden_dim": 8},
         "data": {
             "root": ".data/mnist",
-            "num_clients": 2,
+            "num_clients": 3,
             "partition": "iid",
             "dirichlet_alpha": 1.0,
             "validation_size": 4,
@@ -57,8 +57,8 @@ pub(super) fn config(mode: &str) -> Value {
     });
     if mode == "flower-secaggplus" {
         config["secaggplus"] = json!({
-            "num_shares": 1.0,
-            "reconstruction_threshold": 1.0,
+            "num_shares": 3,
+            "reconstruction_threshold": 2,
             "max_weight": 1000.0,
             "clipping_range": 8.0,
             "quantization_range": 4194304,

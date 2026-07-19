@@ -124,6 +124,13 @@ impl Harness {
                         "compose_service": "supernode-01",
                         "observed_node_id": "9002",
                         "auth_public_key_sha256": "b".repeat(64)
+                    },
+                    {
+                        "client_id": "client-02",
+                        "partition_id": 2,
+                        "compose_service": "supernode-02",
+                        "observed_node_id": "9003",
+                        "auth_public_key_sha256": "c".repeat(64)
                     }
                 ]
             }))?,

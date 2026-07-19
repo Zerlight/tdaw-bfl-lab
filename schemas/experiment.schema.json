@@ -195,6 +195,11 @@
       "then": {
         "required": ["secaggplus"],
         "properties": {
+          "data": {
+            "properties": {
+              "num_clients": { "type": "integer", "minimum": 3 }
+            }
+          },
           "aggregation": {
             "properties": {
               "method": { "const": "fedavg" },
