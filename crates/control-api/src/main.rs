@@ -102,7 +102,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let server_result = axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal())
         .await;
-    control.drain_untracked_flower_runs().await;
+    control.drain_pending_lifecycle_work().await;
     reconciler.abort();
     server_result?;
     Ok(())

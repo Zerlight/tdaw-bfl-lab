@@ -128,7 +128,9 @@ paths:
       description: >-
         Returns complete round metrics projected from version 2 JSONL events.
         A run without events returns an empty array. Results are ordered by round
-        ascending.
+        ascending. While the experiment is queued or running, only
+        newline-terminated records belong to the snapshot; after it is terminal,
+        an incomplete or malformed tail returns 422.
       responses:
         "200":
           description: Derived per-round metrics only
@@ -159,7 +161,10 @@ paths:
       description: >-
         Returns bounded scalar decision evidence projected from version 2 JSONL
         events. Never returns full model updates. A run without events returns an
-        empty array. Results are ordered by client_id ascending.
+        empty array. Results are ordered by client_id ascending. While the
+        experiment is queued or running, only newline-terminated records belong
+        to the snapshot; after it is terminal, an incomplete or malformed tail
+        returns 422.
       responses:
         "200":
           description: Per-client derived decision evidence

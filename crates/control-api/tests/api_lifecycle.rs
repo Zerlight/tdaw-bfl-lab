@@ -6,8 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
-use axum::body::Body;
-use axum::http::{Method, Request, StatusCode};
+use axum::http::{Method, StatusCode};
 use control_api::api::{ControlPlane, ControlPlaneSettings, build_router};
 use control_api::execution::{
     FlowerBoundaryFuture, FlowerRunBoundary, FlowerRunId, FlowerRunOutcome, FlowerRunStatus,
@@ -15,59 +14,18 @@ use control_api::execution::{
 };
 use control_api::registration::{FlowerRegistrationSettings, FlowerRegistrationWriter};
 use control_api::store::{CancellationReason, ExperimentStatus, PostgresStore};
-use http_body_util::BodyExt;
 use serde_json::{Value, json};
 use sqlx::PgPool;
-use sysinfo::{Pid, System};
+use sysinfo::{Pid, ProcessStatus, System};
 use tempfile::TempDir;
 use tokio::time::timeout;
-use tower::ServiceExt;
-use uuid::Uuid;
 
-const OPENAPI: &str = include_str!("../../../schemas/openapi.yaml");
+#[path = "api_lifecycle/regressions.rs"]
+mod regressions;
+#[path = "api_lifecycle/support.rs"]
+mod support;
 
-fn config(mode: &str) -> Value {
-    json!({
-        "run": {"name": "api integration", "seed": 7, "output_dir": ".data/runs"},
-        "model": {"kind": "mlp_mnist", "hidden_dim": 8},
-        "data": {
-            "root": ".data/mnist",
-            "num_clients": 2,
-            "partition": "iid",
-            "dirichlet_alpha": 1.0,
-            "validation_size": 4,
-            "min_client_samples": 1
-        },
-        "training": {
-            "rounds": 1,
-            "client_fraction": 1.0,
-            "local_epochs": 1,
-            "batch_size": 4,
-            "learning_rate": 0.01
-        },
-        "aggregation": {
-            "method": "fedavg",
-            "trim_fraction": 0.2,
-            "server_validation": false
-        },
-        "attack": {
-            "kind": "none",
-            "fraction": 0.0,
-            "scale": 5.0,
-            "gaussian_std": 1.0,
-            "label_shift": 1,
-            "start_round": 1,
-            "period": 1,
-            "active_rounds": 1
-        },
-        "execution": {
-            "mode": mode,
-            "device": "cpu",
-            "allow_python_fallback": false,
-            "emit_stdout_events": false
-        }
-    })
-}
+use self::support::*;
 
 struct Harness {
     _temp: TempDir,
@@ -86,6 +44,16 @@ impl Harness {
         Self::new_with_flower(pool, Arc::new(InMemoryFlowerBoundary::new(700))).await
     }
 
+    async fn new_with_reconciliation_interval(
+        pool: PgPool,
+        reconciliation_interval: Duration,
+    ) -> Result<Self, Box<dyn Error>> {
+        let flower = Arc::new(InMemoryFlowerBoundary::new(700));
+        let flower_boundary: Arc<dyn FlowerRunBoundary> = flower.clone();
+        Self::new_with_boundary_and_interval(pool, flower, flower_boundary, reconciliation_interval)
+            .await
+    }
+
     async fn new_with_flower(
         pool: PgPool,
         flower: Arc<InMemoryFlowerBoundary>,
@@ -98,6 +66,38 @@ impl Harness {
         pool: PgPool,
         flower: Arc<InMemoryFlowerBoundary>,
         flower_boundary: Arc<dyn FlowerRunBoundary>,
+    ) -> Result<Self, Box<dyn Error>> {
+        Self::new_with_boundary_and_interval(
+            pool,
+            flower,
+            flower_boundary,
+            Duration::from_millis(20),
+        )
+        .await
+    }
+
+    async fn new_with_boundary_and_interval(
+        pool: PgPool,
+        flower: Arc<InMemoryFlowerBoundary>,
+        flower_boundary: Arc<dyn FlowerRunBoundary>,
+        reconciliation_interval: Duration,
+    ) -> Result<Self, Box<dyn Error>> {
+        Self::new_with_boundary_and_timing(
+            pool,
+            flower,
+            flower_boundary,
+            Duration::from_secs(2),
+            reconciliation_interval,
+        )
+        .await
+    }
+
+    async fn new_with_boundary_and_timing(
+        pool: PgPool,
+        flower: Arc<InMemoryFlowerBoundary>,
+        flower_boundary: Arc<dyn FlowerRunBoundary>,
+        stop_timeout: Duration,
+        reconciliation_interval: Duration,
     ) -> Result<Self, Box<dyn Error>> {
         let temp = TempDir::new()?;
         let data_root = temp.path().join("data");
@@ -144,8 +144,8 @@ impl Harness {
                 data_root: data_root.clone(),
                 local_runner: runner.clone(),
                 flower_control_directory: flower_control_directory.clone(),
-                stop_timeout: Duration::from_secs(2),
-                reconciliation_interval: Duration::from_millis(20),
+                stop_timeout,
+                reconciliation_interval,
             },
             flower_boundary.clone(),
             registration.clone(),
@@ -188,7 +188,7 @@ impl Harness {
 #[derive(Clone, Copy)]
 enum SubmissionMutation {
     BumpRevision,
-    MarkFailed,
+    CommitRunningAndCorruptReload,
 }
 
 struct MutatingFlowerBoundary {
@@ -204,24 +204,32 @@ impl FlowerRunBoundary for MutatingFlowerBoundary {
     ) -> FlowerBoundaryFuture<'a, FlowerRunId> {
         Box::pin(async move {
             let run_id = self.inner.submit(request).await?;
-            let statement = match self.mutation {
+            match self.mutation {
                 SubmissionMutation::BumpRevision => {
-                    "UPDATE experiments SET lifecycle_revision = lifecycle_revision + 1, \
-                     updated_at_utc = clock_timestamp() WHERE id = $1"
+                    sqlx::query(
+                        "UPDATE experiments SET lifecycle_revision = lifecycle_revision + 1, \
+                         updated_at_utc = clock_timestamp() WHERE id = $1",
+                    )
+                    .bind(request.project_run_id())
+                    .execute(&self.pool)
+                    .await
+                    .expect("test boundary must invalidate the normal Flower lifecycle CAS");
                 }
-                SubmissionMutation::MarkFailed => {
-                    "UPDATE experiments SET status = 'failed', \
-                     failure_code = 'test_forced_terminal', \
-                     failure_message = 'test forced a terminal state after submission', \
-                     finished_at_utc = clock_timestamp(), updated_at_utc = clock_timestamp(), \
-                     lifecycle_revision = lifecycle_revision + 1 WHERE id = $1"
+                SubmissionMutation::CommitRunningAndCorruptReload => {
+                    sqlx::query(
+                        "UPDATE experiments SET status = 'running', flower_run_id = $2, \
+                         started_at_utc = clock_timestamp(), cancellation_reason = 'test-corrupt', \
+                         updated_at_utc = clock_timestamp(), \
+                         lifecycle_revision = lifecycle_revision + 1 \
+                         WHERE id = $1 AND status = 'queued'",
+                    )
+                    .bind(request.project_run_id())
+                    .bind(run_id.to_string())
+                    .execute(&self.pool)
+                    .await
+                    .expect("test boundary must create an ambiguously committed Flower start");
                 }
-            };
-            sqlx::query(statement)
-                .bind(request.project_run_id())
-                .execute(&self.pool)
-                .await
-                .expect("test boundary must force the normal Flower lifecycle CAS to fail");
+            }
             Ok(run_id)
         })
     }
@@ -233,94 +241,6 @@ impl FlowerRunBoundary for MutatingFlowerBoundary {
     fn status<'a>(&'a self, run_id: FlowerRunId) -> FlowerBoundaryFuture<'a, FlowerRunStatus> {
         self.inner.status(run_id)
     }
-}
-
-async fn call(
-    router: &Router,
-    method: Method,
-    uri: &str,
-    body: Option<Value>,
-) -> Result<(StatusCode, Value), Box<dyn Error>> {
-    let mut request = Request::builder().method(method).uri(uri);
-    let payload = match body {
-        Some(value) => {
-            request = request.header("content-type", "application/json");
-            Body::from(serde_json::to_vec(&value)?)
-        }
-        None => Body::empty(),
-    };
-    let response = router.clone().oneshot(request.body(payload)?).await?;
-    let status = response.status();
-    let bytes = response.into_body().collect().await?.to_bytes();
-    Ok((status, serde_json::from_slice(&bytes)?))
-}
-
-fn assert_openapi_schema(name: &str, instance: &Value) {
-    let document: Value = serde_yml::from_str(OPENAPI).expect("OpenAPI YAML must parse");
-    let pointer = format!("/components/schemas/{name}");
-    let mut schema = document
-        .pointer(&pointer)
-        .unwrap_or_else(|| panic!("OpenAPI schema {name} must exist"))
-        .clone();
-    resolve_openapi_refs(&mut schema, &document);
-    let validator =
-        jsonschema::validator_for(&schema).expect("OpenAPI response schema must compile");
-    if let Err(error) = validator.validate(instance) {
-        panic!("response violates OpenAPI schema {name}: {error}; response={instance}");
-    }
-}
-
-fn resolve_openapi_refs(value: &mut Value, document: &Value) {
-    if let Some(reference) = value
-        .as_object()
-        .and_then(|object| object.get("$ref"))
-        .and_then(Value::as_str)
-    {
-        let pointer = reference
-            .strip_prefix('#')
-            .unwrap_or_else(|| panic!("only local OpenAPI refs are supported: {reference}"));
-        *value = document
-            .pointer(pointer)
-            .unwrap_or_else(|| panic!("OpenAPI ref must resolve: {reference}"))
-            .clone();
-        resolve_openapi_refs(value, document);
-        return;
-    }
-    match value {
-        Value::Array(items) => {
-            for item in items {
-                resolve_openapi_refs(item, document);
-            }
-        }
-        Value::Object(object) => {
-            for nested in object.values_mut() {
-                resolve_openapi_refs(nested, document);
-            }
-        }
-        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
-    }
-}
-
-async fn create(router: &Router, mode: &str) -> Result<Uuid, Box<dyn Error>> {
-    let (status, response) = call(
-        router,
-        Method::POST,
-        "/api/v1/experiments",
-        Some(json!({"name": format!("{mode} integration"), "config": config(mode)})),
-    )
-    .await?;
-    assert_eq!(status, StatusCode::CREATED, "{response}");
-    assert_openapi_schema("Experiment", &response);
-    Ok(Uuid::parse_str(
-        response["id"].as_str().expect("experiment id"),
-    )?)
-}
-
-fn process_start_time(pid: u32) -> u64 {
-    System::new_all()
-        .process(Pid::from_u32(pid))
-        .expect("spawned test process")
-        .start_time()
 }
 
 #[sqlx::test(migrations = "./migrations")]
@@ -431,6 +351,165 @@ async fn local_lifecycle_uses_one_sanitized_stub_process_and_survives_restart(
     assert_eq!(get_status, StatusCode::OK);
     assert_eq!(durable["status"], "stopped");
     assert_openapi_schema("Experiment", &durable);
+    Ok(())
+}
+
+#[sqlx::test(migrations = "./migrations")]
+#[ignore = "requires the isolated PostgreSQL integration task"]
+async fn stop_preserves_a_local_process_that_already_completed(
+    pool: PgPool,
+) -> Result<(), Box<dyn Error>> {
+    let harness = Harness::new_with_reconciliation_interval(pool, Duration::from_secs(5)).await?;
+    let router = harness.router();
+    let id = create(&router, "local-research").await?;
+    let (start_status, started) = call(
+        &router,
+        Method::POST,
+        &format!("/api/v1/experiments/{id}/start"),
+        None,
+    )
+    .await?;
+    assert_eq!(start_status, StatusCode::OK, "{started}");
+
+    let record = harness.control.store().get(id).await?;
+    let pid = record.local_pid.expect("running local process ID");
+    let artifact_path = record.artifact_path.expect("reserved artifact path");
+    std::fs::write(artifact_path.join(".control-stop-request"), b"stop\n")?;
+    timeout(Duration::from_secs(2), async {
+        loop {
+            let system = System::new_all();
+            match system.process(Pid::from_u32(pid)) {
+                None => break,
+                Some(process)
+                    if matches!(
+                        process.status(),
+                        ProcessStatus::Zombie | ProcessStatus::Dead
+                    ) =>
+                {
+                    break;
+                }
+                Some(_) => tokio::time::sleep(Duration::from_millis(10)).await,
+            }
+        }
+    })
+    .await?;
+
+    let (stop_status, terminal) = call(
+        &router,
+        Method::POST,
+        &format!("/api/v1/experiments/{id}/stop"),
+        None,
+    )
+    .await?;
+    assert_eq!(stop_status, StatusCode::OK, "{terminal}");
+    assert_eq!(terminal["status"], "completed");
+    let record = harness.control.store().get(id).await?;
+    assert_eq!(record.status, ExperimentStatus::Completed);
+    assert_eq!(record.exit_code, Some(0));
+    Ok(())
+}
+
+#[sqlx::test(migrations = "./migrations")]
+#[ignore = "requires the isolated PostgreSQL integration task"]
+async fn local_monitor_retries_terminal_persistence_after_postgres_recovers(
+    pool: PgPool,
+) -> Result<(), Box<dyn Error>> {
+    let harness = Harness::new(pool.clone()).await?;
+    let router = harness.router();
+    let id = create(&router, "local-research").await?;
+    let (start_status, started) = call(
+        &router,
+        Method::POST,
+        &format!("/api/v1/experiments/{id}/start"),
+        None,
+    )
+    .await?;
+    assert_eq!(start_status, StatusCode::OK, "{started}");
+    let record = harness.control.store().get(id).await?;
+    let artifact_path = record.artifact_path.expect("reserved artifact path");
+
+    install_lifecycle_failure_trigger(&pool, id, false).await?;
+    std::fs::write(artifact_path.join(".control-stop-request"), b"stop\n")?;
+    wait_for_lifecycle_failure(&pool).await?;
+    allow_lifecycle_writes(&pool, id).await?;
+
+    timeout(Duration::from_secs(2), async {
+        loop {
+            let record = harness
+                .control
+                .store()
+                .get(id)
+                .await
+                .expect("reload local lifecycle after PostgreSQL recovery");
+            if record.status == ExperimentStatus::Completed {
+                assert_eq!(record.exit_code, Some(0));
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await?;
+    Ok(())
+}
+
+#[sqlx::test(migrations = "./migrations")]
+#[ignore = "requires the isolated PostgreSQL integration task"]
+async fn local_stop_retries_terminal_persistence_after_postgres_recovers(
+    pool: PgPool,
+) -> Result<(), Box<dyn Error>> {
+    let harness = Harness::new(pool.clone()).await?;
+    let router = harness.router();
+    let id = create(&router, "local-research").await?;
+    let (start_status, started) = call(
+        &router,
+        Method::POST,
+        &format!("/api/v1/experiments/{id}/start"),
+        None,
+    )
+    .await?;
+    assert_eq!(start_status, StatusCode::OK, "{started}");
+
+    install_lifecycle_failure_trigger(&pool, id, false).await?;
+    let (stop_status, stop_error) = call(
+        &router,
+        Method::POST,
+        &format!("/api/v1/experiments/{id}/stop"),
+        None,
+    )
+    .await?;
+    assert_eq!(stop_status, StatusCode::SERVICE_UNAVAILABLE, "{stop_error}");
+    assert_eq!(stop_error["error"]["code"], "persistence_unavailable");
+    wait_for_lifecycle_failure(&pool).await?;
+
+    let draining_control = harness.control.clone();
+    let mut drain = tokio::spawn(async move {
+        draining_control.drain_pending_lifecycle_work().await;
+    });
+    assert!(
+        timeout(Duration::from_millis(100), &mut drain)
+            .await
+            .is_err(),
+        "graceful drain returned while a local terminal observation was unpersisted"
+    );
+    allow_lifecycle_writes(&pool, id).await?;
+
+    timeout(Duration::from_secs(2), async {
+        loop {
+            let record = harness
+                .control
+                .store()
+                .get(id)
+                .await
+                .expect("reload stopped local lifecycle after PostgreSQL recovery");
+            if record.status == ExperimentStatus::Stopped {
+                assert!(record.exit_signal.is_some());
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await?;
+    timeout(Duration::from_secs(2), drain).await??;
     Ok(())
 }
 
@@ -827,10 +906,11 @@ async fn untracked_flower_submission_keeps_a_periodic_cancellation_owner(
     let flower_boundary = Arc::new(MutatingFlowerBoundary {
         inner: flower.clone(),
         pool: pool.clone(),
-        mutation: SubmissionMutation::MarkFailed,
+        mutation: SubmissionMutation::BumpRevision,
     });
-    let harness = Harness::new_with_boundary(pool, flower, flower_boundary).await?;
+    let harness = Harness::new_with_boundary(pool.clone(), flower, flower_boundary).await?;
     let id = create(&harness.router(), "flower-visible").await?;
+    install_lifecycle_failure_trigger(&pool, id, true).await?;
     harness.flower.fail_next_cancellation().await;
 
     let (start_status, start_error) = call(
@@ -855,14 +935,22 @@ async fn untracked_flower_submission_keeps_a_periodic_cancellation_owner(
     );
 
     let reconciler = harness.control.spawn_reconciler();
+    wait_for_lifecycle_failures(&pool, 4).await?;
+    assert_eq!(
+        harness.flower.snapshot().await.cancellations,
+        vec![FlowerRunId::new(800)]
+    );
+    allow_lifecycle_writes(&pool, id).await?;
+
     timeout(Duration::from_secs(2), async {
         loop {
-            let snapshot = harness.flower.snapshot().await;
-            if snapshot.cancellations == vec![FlowerRunId::new(800)] {
-                assert_eq!(
-                    snapshot.cancellation_attempts,
-                    vec![FlowerRunId::new(800), FlowerRunId::new(800)]
-                );
+            let record = harness
+                .control
+                .store()
+                .get(id)
+                .await
+                .expect("reload compensated Flower lifecycle");
+            if record.status == ExperimentStatus::Failed {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
@@ -873,14 +961,22 @@ async fn untracked_flower_submission_keeps_a_periodic_cancellation_owner(
 
     let record = harness.control.store().get(id).await?;
     assert_eq!(record.status, ExperimentStatus::Failed);
-    assert_eq!(record.failure_code.as_deref(), Some("test_forced_terminal"));
-    assert_eq!(record.flower_run_id, None);
     assert_eq!(
-        harness.flower.snapshot().await.statuses,
+        record.failure_code.as_deref(),
+        Some("flower_start_compensated")
+    );
+    assert_eq!(record.flower_run_id, Some(800));
+    let snapshot = harness.flower.snapshot().await;
+    assert_eq!(
+        snapshot.statuses,
         vec![(
             FlowerRunId::new(800),
             FlowerRunStatus::Finished(FlowerRunOutcome::Stopped)
         )]
+    );
+    assert_eq!(
+        snapshot.cancellation_attempts,
+        vec![FlowerRunId::new(800), FlowerRunId::new(800)]
     );
     Ok(())
 }

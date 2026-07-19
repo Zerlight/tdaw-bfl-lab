@@ -19,6 +19,10 @@ impl TestRun {
         RunArtifacts::open(&self.root, &self.run).expect("open test run")
     }
 
+    fn live_artifacts(&self) -> RunArtifacts {
+        RunArtifacts::open_live(&self.root, &self.run).expect("open live test run")
+    }
+
     fn write_events(&self, events: &[Value]) {
         let mut file = File::create(self.run.join(EVENTS_ARTIFACT)).expect("create events");
         for event in events {
@@ -150,6 +154,65 @@ fn malformed_event_reports_file_line_column_and_context() {
     assert_eq!(error.kind(), ArtifactErrorKind::InvalidData);
     assert!(message.contains("events.jsonl line 2, column"));
     assert!(message.contains("decoding event envelope"));
+}
+
+#[test]
+fn active_snapshot_withholds_an_incomplete_jsonl_tail() {
+    let test_run = TestRun::new();
+    let mut file = File::create(test_run.run.join(EVENTS_ARTIFACT)).expect("create events");
+    writeln!(file, "{}", aggregated(1)).expect("write aggregation event");
+    writeln!(file, "{}", test_evaluation(1, 0.8)).expect("write evaluation event");
+    write!(file, "{{\"schema_version\":").expect("write incomplete event tail");
+    file.flush().expect("flush incomplete event tail");
+
+    let metrics = test_run
+        .live_artifacts()
+        .metrics(0)
+        .expect("active snapshot should withhold the incomplete tail");
+    assert_eq!(metrics.len(), 1);
+    assert_eq!(metrics[0].round, 1);
+
+    let error = test_run
+        .artifacts()
+        .metrics(0)
+        .expect_err("a terminal snapshot must reject the same malformed tail");
+    assert_eq!(error.kind(), ArtifactErrorKind::InvalidData);
+    assert!(error.to_string().contains("events.jsonl line 3"));
+
+    writeln!(file).expect("commit malformed event tail");
+    file.flush().expect("flush committed malformed event tail");
+    let live_error = test_run
+        .live_artifacts()
+        .metrics(0)
+        .expect_err("a committed malformed tail must fail even while the run is active");
+    assert_eq!(live_error.kind(), ArtifactErrorKind::InvalidData);
+}
+
+#[test]
+fn active_snapshot_withholds_a_partial_utf8_tail() {
+    let test_run = TestRun::new();
+    let mut file = File::create(test_run.run.join(EVENTS_ARTIFACT)).expect("create events");
+    writeln!(file, "{}", aggregated(1)).expect("write aggregation event");
+    writeln!(file, "{}", test_evaluation(1, 0.8)).expect("write evaluation event");
+    file.write_all(b"{\"schema_version\":\"\xf0\x9f")
+        .expect("write partial UTF-8 event tail");
+    file.flush().expect("flush partial UTF-8 event tail");
+
+    let metrics = test_run
+        .live_artifacts()
+        .metrics(0)
+        .expect("active snapshot should withhold a partial UTF-8 tail");
+    assert_eq!(metrics.len(), 1);
+
+    file.write_all(b"\n").expect("commit invalid UTF-8 tail");
+    file.flush().expect("flush committed invalid UTF-8 tail");
+    let error = test_run
+        .live_artifacts()
+        .metrics(0)
+        .expect_err("a committed invalid UTF-8 record must be rejected");
+    assert_eq!(error.kind(), ArtifactErrorKind::InvalidData);
+    assert!(error.to_string().contains("events.jsonl line 3"));
+    assert!(error.to_string().contains("not valid UTF-8"));
 }
 
 #[test]

@@ -280,7 +280,15 @@ async fn open_run_artifacts(
     let Some(run_dir) = record.artifact_path else {
         return Ok(None);
     };
-    match RunArtifacts::open(&control.data_root, &run_dir) {
+    let open = if matches!(
+        record.status,
+        ExperimentStatus::Queued | ExperimentStatus::Running
+    ) {
+        RunArtifacts::open_live
+    } else {
+        RunArtifacts::open
+    };
+    match open(&control.data_root, &run_dir) {
         Ok(artifacts) => Ok(Some(artifacts)),
         Err(ArtifactError::NotFound { .. }) => Ok(None),
         Err(error) => Err(ApiError::from_artifact(error)),
