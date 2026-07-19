@@ -99,6 +99,7 @@ impl ConfigValidator {
             &mut violations,
         );
         validate_relative_path(config.pointer("/data/root"), "/data/root", &mut violations);
+        validate_secaggplus_semantics(config, &mut violations);
 
         violations
             .sort_by(|left, right| (&left.path, &left.message).cmp(&(&right.path, &right.message)));
@@ -186,6 +187,84 @@ fn validate_relative_path(
     }
 }
 
+fn validate_secaggplus_semantics(config: &Value, violations: &mut Vec<ConfigViolation>) {
+    if config.pointer("/execution/mode").and_then(Value::as_str) != Some("flower-secaggplus") {
+        return;
+    }
+
+    let Some(num_clients) = config.pointer("/data/num_clients").and_then(Value::as_u64) else {
+        return;
+    };
+    let Some(client_fraction) = config
+        .pointer("/training/client_fraction")
+        .and_then(Value::as_f64)
+    else {
+        return;
+    };
+    let selected_clients = ((client_fraction * num_clients as f64).ceil() as u64)
+        .max(2)
+        .min(num_clients);
+    if selected_clients < 3 {
+        violations.push(ConfigViolation {
+            path: "/training/client_fraction".to_owned(),
+            message: "must select at least three clients for flower-secaggplus".to_owned(),
+        });
+    }
+
+    let Some(num_shares) = config
+        .pointer("/secaggplus/num_shares")
+        .and_then(Value::as_u64)
+    else {
+        return;
+    };
+    if num_shares > selected_clients {
+        violations.push(ConfigViolation {
+            path: "/secaggplus/num_shares".to_owned(),
+            message: format!("must not exceed the {selected_clients} clients selected per round"),
+        });
+    } else if num_shares < selected_clients && num_shares.is_multiple_of(2) {
+        violations.push(ConfigViolation {
+            path: "/secaggplus/num_shares".to_owned(),
+            message: "must be odd when it is smaller than the selected-client count".to_owned(),
+        });
+    }
+
+    if let Some(threshold) = config
+        .pointer("/secaggplus/reconstruction_threshold")
+        .and_then(Value::as_u64)
+        && threshold >= num_shares
+    {
+        violations.push(ConfigViolation {
+            path: "/secaggplus/reconstruction_threshold".to_owned(),
+            message: "must be smaller than secaggplus.num_shares".to_owned(),
+        });
+    }
+
+    let quantization_range = config
+        .pointer("/secaggplus/quantization_range")
+        .and_then(Value::as_u64);
+    let modulus_range = config
+        .pointer("/secaggplus/modulus_range")
+        .and_then(Value::as_u64);
+    if let (Some(quantization_range), Some(modulus_range)) = (quantization_range, modulus_range) {
+        if quantization_range == 0 {
+            return;
+        }
+        if modulus_range <= quantization_range || !modulus_range.is_power_of_two() {
+            violations.push(ConfigViolation {
+                path: "/secaggplus/modulus_range".to_owned(),
+                message: "must be a power of two greater than secaggplus.quantization_range"
+                    .to_owned(),
+            });
+        } else if num_shares > modulus_range / quantization_range {
+            violations.push(ConfigViolation {
+                path: "/secaggplus/num_shares".to_owned(),
+                message: "would exceed the configured quantization/modulus capacity".to_owned(),
+            });
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::{Value, json};
@@ -235,19 +314,7 @@ mod tests {
         })
     }
 
-    #[test]
-    fn accepts_shared_contract_config() {
-        let validator = ConfigValidator::new().expect("embedded schema should compile");
-        let validated = validator
-            .validate(&valid_config())
-            .expect("fixture should satisfy shared schema");
-
-        assert_eq!(validated.execution_mode().as_str(), "local-research");
-    }
-
-    #[test]
-    fn secaggplus_requires_aggregate_only_fedavg_configuration() {
-        let validator = ConfigValidator::new().expect("embedded schema should compile");
+    fn valid_secaggplus_config() -> Value {
         let mut config = valid_config();
         config["data"]["num_clients"] = json!(3);
         config["execution"]["mode"] = json!("flower-secaggplus");
@@ -263,6 +330,23 @@ mod tests {
             "modulus_range": 4294967296_u64,
             "timeout_seconds": 120.0
         });
+        config
+    }
+
+    #[test]
+    fn accepts_shared_contract_config() {
+        let validator = ConfigValidator::new().expect("embedded schema should compile");
+        let validated = validator
+            .validate(&valid_config())
+            .expect("fixture should satisfy shared schema");
+
+        assert_eq!(validated.execution_mode().as_str(), "local-research");
+    }
+
+    #[test]
+    fn secaggplus_requires_aggregate_only_fedavg_configuration() {
+        let validator = ConfigValidator::new().expect("embedded schema should compile");
+        let mut config = valid_secaggplus_config();
 
         let validated = validator
             .validate(&config)
@@ -274,6 +358,61 @@ mod tests {
         config["data"]["num_clients"] = json!(3);
         config["aggregation"]["method"] = json!("tdaw");
         assert!(validator.validate(&config).is_err());
+    }
+
+    #[test]
+    fn secaggplus_rejects_settings_that_flower_would_change_or_fail_late() {
+        let validator = ConfigValidator::new().expect("embedded schema should compile");
+        let invalid_cases = [
+            (
+                "/training/client_fraction",
+                json!(0.5),
+                "/training/client_fraction",
+            ),
+            (
+                "/secaggplus/num_shares",
+                json!(100),
+                "/secaggplus/num_shares",
+            ),
+            (
+                "/secaggplus/reconstruction_threshold",
+                json!(3),
+                "/secaggplus/reconstruction_threshold",
+            ),
+            (
+                "/secaggplus/modulus_range",
+                json!(1000),
+                "/secaggplus/modulus_range",
+            ),
+            ("/secaggplus/num_shares", json!(1), "/secaggplus/num_shares"),
+        ];
+        for (pointer, value, expected_path) in invalid_cases {
+            let mut config = valid_secaggplus_config();
+            *config
+                .pointer_mut(pointer)
+                .expect("test pointer must exist") = value;
+            let ConfigError::InvalidConfig(violations) = validator
+                .validate(&config)
+                .expect_err("invalid SecAgg+ settings must be rejected")
+            else {
+                panic!("expected config violations for {pointer}");
+            };
+            assert!(
+                violations
+                    .iter()
+                    .any(|violation| violation.path == expected_path),
+                "missing {expected_path} violation for {pointer}: {violations:?}"
+            );
+        }
+
+        let mut even_shares = valid_secaggplus_config();
+        even_shares["data"]["num_clients"] = json!(5);
+        even_shares["secaggplus"]["num_shares"] = json!(4);
+        assert!(validator.validate(&even_shares).is_err());
+
+        let mut overflow = valid_secaggplus_config();
+        overflow["secaggplus"]["quantization_range"] = json!(2147483648_u64);
+        assert!(validator.validate(&overflow).is_err());
     }
 
     #[test]

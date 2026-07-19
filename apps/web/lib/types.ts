@@ -180,19 +180,10 @@ const executionConfigSchema = z
   })
   .strict();
 
-const secAggShareSettingSchema = z.union([
-  z.number().int().min(3),
-  z.number().positive().max(1),
-]);
-const secAggThresholdSettingSchema = z.union([
-  z.number().int().min(2),
-  z.number().positive().max(1),
-]);
-
 export const secAggPlusConfigSchema = z
   .object({
-    num_shares: secAggShareSettingSchema,
-    reconstruction_threshold: secAggThresholdSettingSchema,
+    num_shares: z.number().int().min(3),
+    reconstruction_threshold: z.number().int().min(2),
     max_weight: z.number().positive(),
     clipping_range: z.number().positive(),
     quantization_range: z.number().int().positive(),
@@ -239,7 +230,86 @@ export const experimentConfigSchema = z
     execution: executionConfigSchema,
     secaggplus: secAggPlusConfigSchema.optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((config, context) => {
+    const secure = config.secaggplus;
+    if (config.execution.mode !== "flower-secaggplus") {
+      if (secure !== undefined) {
+        context.addIssue({
+          code: "custom",
+          message: "secaggplus is only valid in flower-secaggplus mode",
+          path: ["secaggplus"],
+        });
+      }
+      return;
+    }
+    if (secure === undefined) {
+      context.addIssue({
+        code: "custom",
+        message: "flower-secaggplus mode requires protocol configuration",
+        path: ["secaggplus"],
+      });
+      return;
+    }
+    if (config.aggregation.method !== "fedavg") {
+      context.addIssue({
+        code: "custom",
+        message: "flower-secaggplus mode requires FedAvg",
+        path: ["aggregation", "method"],
+      });
+    }
+    if (config.aggregation.server_validation) {
+      context.addIssue({
+        code: "custom",
+        message: "server validation is unavailable under secure aggregation",
+        path: ["aggregation", "server_validation"],
+      });
+    }
+    if (config.aggregation.tdaw_variant != null) {
+      context.addIssue({
+        code: "custom",
+        message: "TDAW variants are unavailable under secure aggregation",
+        path: ["aggregation", "tdaw_variant"],
+      });
+    }
+    const selectedClients = Math.max(
+      2,
+      Math.min(
+        config.data.num_clients,
+        Math.ceil(config.training.client_fraction * config.data.num_clients),
+      ),
+    );
+    if (selectedClients < 3) {
+      context.addIssue({
+        code: "custom",
+        message: "SecAgg+ requires at least three selected clients per round",
+        path: ["training", "client_fraction"],
+      });
+    }
+    if (secure.num_shares > selectedClients) {
+      context.addIssue({
+        code: "custom",
+        message: "num_shares cannot exceed selected clients per round",
+        path: ["secaggplus", "num_shares"],
+      });
+    } else if (
+      secure.num_shares < selectedClients &&
+      secure.num_shares % 2 === 0
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "num_shares must be odd when below selected clients",
+        path: ["secaggplus", "num_shares"],
+      });
+    }
+    if (secure.num_shares > secure.modulus_range / secure.quantization_range) {
+      context.addIssue({
+        code: "custom",
+        message: "num_shares exceeds quantization/modulus capacity",
+        path: ["secaggplus", "num_shares"],
+      });
+    }
+  });
 
 export type ExperimentConfig = z.infer<typeof experimentConfigSchema>;
 export type ControlExperimentConfig = ExperimentConfig;
