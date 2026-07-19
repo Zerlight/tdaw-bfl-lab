@@ -304,6 +304,7 @@ components:
         updated_at_utc: { type: string, format: date-time }
     RoundMetric:
       type: object
+      additionalProperties: false
       required:
         - round
         - test_accuracy
@@ -330,6 +331,32 @@ components:
         timing_ms: { $ref: "#/components/schemas/TimingBreakdown" }
         approximate_communication_bytes: { type: integer, minimum: 0 }
         secure_aggregation: { $ref: "#/components/schemas/SecureAggregationMetrics" }
+      allOf:
+        - if:
+            properties:
+              aggregation_backend: { const: flower_secaggplus }
+            required: [aggregation_backend]
+          then:
+            required: [observability, secure_aggregation]
+            properties:
+              aggregation_method: { const: fedavg }
+              aggregation_variant: { type: "null" }
+              observability: { const: aggregate_only }
+              timing_ms:
+                required:
+                  - secaggplus_setup
+                  - secaggplus_share_keys
+                  - secaggplus_collect_masked_vectors
+                  - secaggplus_unmask
+                  - secaggplus_protocol
+            not:
+              anyOf:
+                - required: [detector]
+                - required: [oracle_honest_mean_distance]
+          else:
+            required: [detector, oracle_honest_mean_distance]
+            not:
+              required: [secure_aggregation]
     ClientDecision:
       type: object
       additionalProperties: false

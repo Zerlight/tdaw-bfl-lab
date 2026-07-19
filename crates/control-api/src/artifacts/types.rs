@@ -141,7 +141,7 @@ pub struct TimingBreakdown {
     pub aggregation_wall: f64,
     /// Global test-set evaluation time.
     pub test_evaluation: f64,
-    /// Round wall time through client-decision emission.
+    /// Round wall time through mode-specific aggregate bookkeeping.
     pub round_wall: f64,
     /// Python contiguous-array conversion time.
     #[serde(skip_serializing_if = "Option::is_none")]
