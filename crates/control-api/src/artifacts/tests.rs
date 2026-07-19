@@ -142,7 +142,7 @@ fn secagg_aggregated(round: u32) -> Value {
                     "protocol_payload_bytes_received": 2400,
                     "protocol_payload_bytes_total": 4000,
                     "payload_overhead_bytes": 3000,
-                    "payload_overhead_ratio": 4.0
+                    "payload_overhead_ratio": 3.0
                 }
             }
         }),
@@ -206,6 +206,29 @@ fn aggregate_only_metrics_omit_client_evidence_and_expose_protocol_cost() {
         .expect("secure aggregation metrics");
     assert_eq!(secure.contributing_client_count, 4);
     assert_eq!(secure.communication.payload_overhead_bytes, 3000);
+}
+
+#[test]
+fn aggregate_only_event_rejects_fabricated_detector_evidence() {
+    let test_run = TestRun::new();
+    let mut aggregate = secagg_aggregated(1);
+    aggregate["payload"]["detector"] = detector();
+    test_run.write_events(&[aggregate, test_evaluation(1, 0.8)]);
+
+    let error = test_run
+        .artifacts()
+        .metrics(0)
+        .expect_err("aggregate-only detector evidence must violate the event contract");
+
+    assert!(matches!(
+        error,
+        ArtifactError::InvalidData {
+            artifact: EVENTS_ARTIFACT,
+            line: Some(1),
+            context: "validating event schema",
+            ..
+        }
+    ));
 }
 
 #[test]

@@ -246,6 +246,33 @@ mod tests {
     }
 
     #[test]
+    fn secaggplus_requires_aggregate_only_fedavg_configuration() {
+        let validator = ConfigValidator::new().expect("embedded schema should compile");
+        let mut config = valid_config();
+        config["execution"]["mode"] = json!("flower-secaggplus");
+        config["aggregation"]["method"] = json!("fedavg");
+        config["aggregation"]["server_validation"] = json!(false);
+        config["aggregation"]["tdaw_variant"] = Value::Null;
+        config["secaggplus"] = json!({
+            "num_shares": 3,
+            "reconstruction_threshold": 2,
+            "max_weight": 9000.0,
+            "clipping_range": 8.0,
+            "quantization_range": 4194304,
+            "modulus_range": 4294967296_u64,
+            "timeout_seconds": 120.0
+        });
+
+        let validated = validator
+            .validate(&config)
+            .expect("aggregate-only fixture should satisfy shared schema");
+        assert_eq!(validated.execution_mode().as_str(), "flower-secaggplus");
+
+        config["aggregation"]["method"] = json!("tdaw");
+        assert!(validator.validate(&config).is_err());
+    }
+
+    #[test]
     fn rejects_path_traversal_and_shell_like_names() {
         let validator = ConfigValidator::new().expect("embedded schema should compile");
         let mut config = valid_config();

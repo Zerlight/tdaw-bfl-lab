@@ -123,7 +123,7 @@
         "protocol_payload_bytes_received": { "type": "integer", "minimum": 0 },
         "protocol_payload_bytes_total": { "type": "integer", "minimum": 0 },
         "payload_overhead_bytes": { "type": "integer" },
-        "payload_overhead_ratio": { "type": "number", "minimum": 0 }
+        "payload_overhead_ratio": { "type": "number" }
       }
     },
     "secure_aggregation": {
@@ -150,6 +150,42 @@
         "communication": { "$ref": "#/$defs/secaggplus_communication" }
       }
     },
+    "secaggplus_configuration": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol",
+        "workflow",
+        "num_shares",
+        "reconstruction_threshold",
+        "max_weight",
+        "clipping_range",
+        "quantization_range",
+        "modulus_range",
+        "timeout_seconds"
+      ],
+      "properties": {
+        "protocol": { "const": "SecAgg+" },
+        "workflow": { "const": "SecAggPlusWorkflow" },
+        "num_shares": {
+          "oneOf": [
+            { "type": "integer", "minimum": 3 },
+            { "type": "number", "exclusiveMinimum": 0, "maximum": 1 }
+          ]
+        },
+        "reconstruction_threshold": {
+          "oneOf": [
+            { "type": "integer", "minimum": 2 },
+            { "type": "number", "exclusiveMinimum": 0, "maximum": 1 }
+          ]
+        },
+        "max_weight": { "type": "number", "exclusiveMinimum": 0 },
+        "clipping_range": { "type": "number", "exclusiveMinimum": 0 },
+        "quantization_range": { "type": "integer", "minimum": 1 },
+        "modulus_range": { "type": "integer", "minimum": 2 },
+        "timeout_seconds": { "type": "number", "exclusiveMinimum": 0 }
+      }
+    },
     "run_started_payload": {
       "type": "object",
       "additionalProperties": true,
@@ -162,8 +198,6 @@
         "model_parameter_count",
         "aggregation_method",
         "aggregation_variant",
-        "low_weight_threshold",
-        "malicious_client_ids",
         "partition_manifest_hash",
         "data_loading_ms",
         "runtime"
@@ -188,17 +222,44 @@
         },
         "partition_manifest_hash": { "type": "string" },
         "data_loading_ms": { "type": "number", "minimum": 0 },
-        "runtime": { "type": "object" }
-        ,
+        "runtime": { "type": "object" },
         "observability": { "enum": ["individual_updates", "aggregate_only"] },
-        "secure_aggregation": { "type": "object", "additionalProperties": true }
-      }
+        "secure_aggregation": { "$ref": "#/$defs/secaggplus_configuration" }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "mode": { "const": "flower-secaggplus" } },
+            "required": ["mode"]
+          },
+          "then": {
+            "required": ["observability", "secure_aggregation"],
+            "properties": {
+              "aggregation_method": { "const": "fedavg" },
+              "aggregation_variant": { "const": null },
+              "observability": { "const": "aggregate_only" }
+            },
+            "not": {
+              "anyOf": [
+                { "required": ["low_weight_threshold"] },
+                { "required": ["malicious_client_ids"] }
+              ]
+            }
+          },
+          "else": {
+            "required": ["low_weight_threshold", "malicious_client_ids"],
+            "properties": { "observability": { "const": "individual_updates" } },
+            "not": { "required": ["secure_aggregation"] }
+          }
+        }
+      ]
     },
     "round_started_payload": {
       "type": "object",
       "additionalProperties": true,
-      "required": ["selected_client_ids", "global_model_checksum", "learning_rate", "local_epochs"],
+      "required": ["global_model_checksum", "learning_rate", "local_epochs"],
       "properties": {
+        "observability": { "enum": ["individual_updates", "aggregate_only"] },
         "selected_client_ids": {
           "type": "array",
           "items": { "type": "string" },
@@ -206,10 +267,27 @@
           "uniqueItems": true,
           "description": "Manifest-derived logical IDs such as client-00; never Flower node IDs, container names, or Compose ordinals."
         },
+        "selected_client_count": { "type": "integer", "minimum": 2 },
         "global_model_checksum": { "type": "string" },
         "learning_rate": { "type": "number", "exclusiveMinimum": 0 },
         "local_epochs": { "type": "integer", "minimum": 1 }
-      }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "observability": { "const": "aggregate_only" } },
+            "required": ["observability"]
+          },
+          "then": {
+            "required": ["selected_client_count"],
+            "not": { "required": ["selected_client_ids"] }
+          },
+          "else": {
+            "required": ["selected_client_ids"],
+            "not": { "required": ["selected_client_count"] }
+          }
+        }
+      ]
     },
     "client_decision_payload": {
       "type": "object",

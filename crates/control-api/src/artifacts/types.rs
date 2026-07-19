@@ -69,7 +69,7 @@ pub struct SecaggplusCommunication {
     pub protocol_payload_bytes_total: u64,
     /// Difference from the paired plain-model payload estimate.
     pub payload_overhead_bytes: i64,
-    /// Ratio to the paired plain-model payload estimate.
+    /// Signed fractional overhead relative to the paired plain-model payload estimate.
     pub payload_overhead_ratio: f64,
 }
 

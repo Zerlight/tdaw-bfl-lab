@@ -163,7 +163,7 @@
         "clipping_range": { "type": "number", "exclusiveMinimum": 0 },
         "quantization_range": { "type": "integer", "minimum": 1 },
         "modulus_range": { "type": "integer", "minimum": 2 },
-        "timeout_seconds": { "type": ["number", "null"], "exclusiveMinimum": 0 }
+        "timeout_seconds": { "type": "number", "exclusiveMinimum": 0 }
       }
     },
     "execution": {

@@ -521,7 +521,7 @@ components:
         protocol_payload_bytes_received: { type: integer, minimum: 0 }
         protocol_payload_bytes_total: { type: integer, minimum: 0 }
         payload_overhead_bytes: { type: integer }
-        payload_overhead_ratio: { type: number, minimum: 0 }
+        payload_overhead_ratio: { type: number }
     ArtifactMetadata:
       type: object
       additionalProperties: false

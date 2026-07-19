@@ -15,7 +15,7 @@ use uuid::Uuid;
 const OPENAPI: &str = include_str!("../../../../schemas/openapi.yaml");
 
 pub(super) fn config(mode: &str) -> Value {
-    json!({
+    let mut config = json!({
         "run": {"name": "api integration", "seed": 7, "output_dir": ".data/runs"},
         "model": {"kind": "mlp_mnist", "hidden_dim": 8},
         "data": {
@@ -54,7 +54,19 @@ pub(super) fn config(mode: &str) -> Value {
             "allow_python_fallback": false,
             "emit_stdout_events": false
         }
-    })
+    });
+    if mode == "flower-secaggplus" {
+        config["secaggplus"] = json!({
+            "num_shares": 1.0,
+            "reconstruction_threshold": 1.0,
+            "max_weight": 1000.0,
+            "clipping_range": 8.0,
+            "quantization_range": 4194304,
+            "modulus_range": 4294967296_u64,
+            "timeout_seconds": 120.0
+        });
+    }
+    config
 }
 
 pub(super) async fn call(
