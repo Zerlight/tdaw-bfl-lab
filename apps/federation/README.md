@@ -1,8 +1,8 @@
 # Federation/training package
 
-The first executable is a **local logical-client simulator**. It preserves client/server interfaces while running in one process and remains the scientific reference. The Flower `ClientApp`/`ServerApp` adapter under `src/tdaw_fl/flower/` reuses the same training, attack, and Rust-backed visible-update aggregation functions.
+The first executable is a **local logical-client simulator**. It preserves client/server interfaces while running in one process and remains the scientific reference. The Flower `ClientApp`/`ServerApp` adapter under `src/tdaw_fl/flower/` supports two separate experiment modes: `flower-visible` reuses the Rust-backed visible-update aggregation path, while `flower-secaggplus` uses Flower's official `SecAggPlusWorkflow` as an aggregate-only FedAvg comparison.
 
-The `flower-visible` deployment is a long-lived Docker Compose federation compatible with OrbStack and Docker Engine: one pinned SuperLink plus five manifest-backed SuperNodes for the smoke topology. Each service explicitly uses Flower `subprocess` isolation, so the SuperLink and every SuperNode start the run-scoped app process inside the same container environment. Infrastructure containers persist across rounds and runs. Phase 4 does not ship the optional `process` profile or SecAgg+.
+The Flower deployment is a long-lived Docker Compose federation compatible with OrbStack and Docker Engine: one pinned SuperLink plus five manifest-backed SuperNodes for the smoke topology. Each service explicitly uses Flower `subprocess` isolation, so the SuperLink and every SuperNode start the run-scoped app process inside the same container environment. Infrastructure containers persist across rounds and runs. The optional `process` profile remains deferred.
 
 Both deployment images install the non-development application from the committed CPU-only `uv.lock`; the Ray simulation extra is intentionally absent. Before submission, the readiness CLI joins the checked-in topology with the materialized transport map, registered public keys and node IDs, resolved authenticated Compose configuration, and exact online node set.
 
@@ -14,7 +14,7 @@ uv run --project apps/federation --locked flwr build --app apps/federation
 
 The server maps each reply's observed Flower source node ID through an out-of-band deployment map to a stable zero-padded logical ID such as `client-00`. Because Flower does not expose a SuperNode's `node-config` through the server-side node listing, the strong mapping uses TLS, one registered P-384 key per manifest node, persistent SuperLink state, and the matching explicit `partition-id`. It never trusts a client-reported ID, metric, container name, or Compose ordinal.
 
-Training nodes never connect to PostgreSQL and never mount the run registry or server artifact directory. They receive the global model and run configuration through Flower, then return model deltas, sample counts, and bounded metrics. The ServerApp alone consumes its explicit absolute artifact path from the read-only control-plane registry and emits JSONL events, summaries, and other run artifacts.
+Training nodes never connect to PostgreSQL and never mount the run registry or server artifact directory. They receive the global model and run configuration through Flower. Visible mode returns model deltas, sample counts, and bounded metrics; SecAgg+ mode returns the full locally trained model and sample count through the secure protocol with an empty client metric record. The ServerApp alone consumes its explicit absolute artifact path from the read-only control-plane registry and emits JSONL events, summaries, and other run artifacts.
 
 ```bash
 uv sync --project apps/federation --all-groups
@@ -31,6 +31,14 @@ mise run bridge-build
 uv run --project apps/federation --locked pytest \
   -c apps/federation/pyproject.toml \
   apps/federation/tests/test_flower_strategy.py::test_real_messages_match_shared_visible_aggregation
+```
+
+The focused secure-comparison gate runs all four official SecAgg+ stages with three persistent in-process clients and verifies the aggregate-only artifact bundle:
+
+```bash
+uv run --project apps/federation --locked pytest \
+  -c apps/federation/pyproject.toml \
+  apps/federation/tests/test_flower_secaggplus.py
 ```
 
 See [`deploy/flower/README.md`](../../deploy/flower/README.md) for the pinned images, five-node topology, Compose commands, authenticated node provisioning, readiness check, and filesystem boundary.

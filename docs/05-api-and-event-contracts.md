@@ -60,7 +60,7 @@ Samples fail with `404` when no explicitly curated `samples.json` is present; th
 - Only the Rust control API receives PostgreSQL credentials. The local runner/ServerApp receives its unique run-artifact path. Training nodes receive the global model/run config and return model deltas, sample counts, and bounded metrics through Flower; they receive neither database credentials nor artifact write access.
 - The local runner starts with a cleared environment and a narrow runtime/provenance allowlist. PostgreSQL credentials and Docker control variables are not forwarded. Flower receives a private run override containing only the project run ID; its server-only registration maps that ID to the container artifact path and authenticated logical-client transport map.
 - On control API restart, executable, complete UUID-scoped arguments, and the persisted process birth time identify an active local runner. Recovery never sends a numeric signal to an orphan PID: it writes an exclusive `.control-stop-request` inside that runner's assigned artifact directory and waits for the matching process to exit. The controlled Python runner checks this request between bounded work units. A mismatched PID is left untouched, and unreadable, ambiguous, or uncooperative identities make the API refuse startup rather than record a false terminal state. Reconciled local runs are then marked failed because supervision cannot be reattached. Queued submissions interrupted before any runner was spawned are marked failed only when the identity scan can rule out a spawned runner. Running Flower experiments reconcile against their internal Flower run IDs and resume status polling.
-- `flower-secaggplus` configs may be recorded for experiment planning, but start returns `409` until the separate Phase 7 aggregate-only adapter exists.
+- Starting `flower-secaggplus` uses the same durable Flower submission/cancellation boundary as `flower-visible`. Its registered config must select FedAvg, disable server candidate validation, and include the resolved SecAgg+ protocol parameters.
 - The server maps each observed Flower source node ID through the run's authenticated deployment/partition transport manifest to a logical client ID such as `client-00`. Flower does not expose SuperNode `node-config` in the server-side node listing, so the binding is provisioned out of band; unknown, duplicate, or remapped identities fail the run, and client-reported IDs are not trusted for TDAW.
 - TDAW history is scoped by project `run_id` plus logical client ID. Long-lived SuperNodes never carry trust state across experiments.
 - Container or node loss is recorded as dropout/infrastructure failure. It must not be synthesized into a detector-positive client decision.
@@ -69,7 +69,7 @@ The long-lived federation is deployment infrastructure and is prepared independe
 
 Flower's submission boundary is not idempotent by project UUID. Therefore, a process or host crash after Flower has accepted a run but before its returned ID reaches PostgreSQL is an irreducible external-system window in this phase. Closing that window requires a Flower-supported idempotency key or lookup by project UUID; the implemented compensation protocol covers ambiguous database commits and all failures after the returned ID can be retained.
 
-`RoundMetric` mirrors the aggregation method/variant/backend, detector object, oracle distance, and named timing breakdown from `round_aggregated`. `ClientDecision` always includes `weight_is_defined`; consumers must not interpret the numeric `weight` placeholder as a contribution when that flag is false.
+`RoundMetric` mirrors the mode-appropriate fields from `round_aggregated`. Visible-update rounds include detector and optional oracle evidence. Aggregate-only SecAgg+ rounds omit those fields and instead include secure-protocol participation, timing, and communication metadata. `ClientDecision` always includes `weight_is_defined`; consumers must not interpret the numeric `weight` placeholder as a contribution when that flag is false. The client endpoint is mode-gated to an empty array for aggregate-only runs, even if stale artifacts contain `client_decision` events.
 
 ## JSONL event envelope
 
@@ -96,16 +96,19 @@ Payload:
 - mode;
 - model parameter count;
 - aggregation method and nullable TDAW variant;
-- declared low-weight threshold;
-- configured malicious client IDs;
+- declared low-weight threshold and configured malicious client IDs for individual-update modes only;
 - partition manifest hash;
 - runtime versions.
+
+Aggregate-only runs instead declare `observability = "aggregate_only"` and the resolved SecAgg+ protocol/workflow configuration. They omit the TDAW low-weight threshold and malicious-client identities from the public event stream.
+
+For reproducibility, the ServerApp still writes the deterministic attacker assignment to `malicious-clients.private.json`. That file is verified locally but is intentionally absent from the control API artifact allowlist and dashboard.
 
 ### `round_started`
 
 Payload:
 
-- selected client IDs;
+- selected client IDs for visible-update rounds, or only `selected_client_count` with `observability = "aggregate_only"` for SecAgg+;
 - global model checksum;
 - learning rate.
 
@@ -153,6 +156,8 @@ Ground-truth malicious fields are simulator-only evaluation labels and must neve
 
 `weight_is_defined` is required. It is true for TDAW and FedAvg, and false for coordinate median and trimmed mean because those aggregators do not expose a meaningful per-client contribution weight. When it is false, `weight` is only a diagnostic placeholder.
 
+`flower-secaggplus` emits no `client_decision` events. It does not synthesize empty fingerprints, zero anomaly scores, equal client weights, or client-level attack/detector labels.
+
 ### Detector semantics
 
 The declared `aggregation.low_weight_threshold` defaults to `0.01` and is copied into every detector result. With defined weights, a detector-positive client is rejected (`accepted = false`) or has `weight <= low_weight_threshold`. TPR uses currently active malicious clients as positive support; FPR uses all currently honest selected clients as negative support. `honest_rejection_rate` is narrower than FPR: it counts only currently honest clients with `accepted = false`, not accepted clients whose weight is below the threshold.
@@ -171,7 +176,7 @@ Payload fields:
 
 - `aggregation_method`: `fedavg`, `coordinate_median`, `trimmed_mean`, or `tdaw`;
 - `aggregation_variant`: `full`, `fingerprint_only`, or `temporal_ema` for TDAW; `null` for baselines;
-- `aggregation_backend`: `rust_tdaw` for TDAW, `numpy` for FedAvg, `rust_bridge` for a Rust robust baseline, or `numpy_fallback` for its explicitly enabled fallback;
+- `aggregation_backend`: `rust_tdaw` for TDAW, `numpy` for visible FedAvg, `rust_bridge` for a Rust robust baseline, `numpy_fallback` for its explicitly enabled fallback, or `flower_secaggplus` for the aggregate-only workflow;
 - `accepted_count`, `rejected_count`, and `used_fallback`;
 - `detector`, containing the metrics and support/availability fields defined above;
 - `diagnostics`, containing aggregation-specific derived values such as aggregate norm, clipping radius, and clipped clients;
@@ -179,15 +184,21 @@ Payload fields:
 - `timing_ms`;
 - `approximate_communication_bytes`.
 
+For visible-update backends, the remaining fields above are required and `observability`, when present, is `individual_updates`.
+
+For `flower_secaggplus`, `aggregation_method` is `fedavg`, `aggregation_variant` is `null`, and `observability` is `aggregate_only`. The event omits `accepted_count`, `rejected_count`, `used_fallback`, `detector`, and `oracle_honest_mean_distance`. It includes `secure_aggregation` with the official protocol/workflow names, actual share/threshold values, sampled/contributing/dropout counts, and a communication object. That object reports server-observed Flower record payload bytes, the paired plain-model estimate, absolute overhead, and overhead ratio with `transport_framing_included = false`. The API rejects artifacts whose dropout, sent/received total, baseline, overhead, or overhead-ratio arithmetic is inconsistent.
+
 The oracle is the sample-count-weighted mean of the submitted model deltas from selected clients that are currently honest in that round. It uses the same submitted batch as the evaluated aggregator and is `null` when there is no currently honest selected client. `oracle_honest_mean_distance` is the L2 distance between the actual aggregate and that oracle.
 
 `approximate_communication_bytes` counts one full-model broadcast and one submitted model delta per selected client using the shared contiguous `float64` representation. It excludes Flower/JSON framing, metrics, events, and transport overhead, so it is a paired payload estimate rather than a network-byte measurement.
 
-All `timing_ms` values are milliseconds. Every method emits `model_training`, `attack_injection`, `server_validation`, `aggregation_wall`, `test_evaluation`, `round_wall`, and `python_array_conversion`. `model_training` sums complete per-client `train_local` call walls; `server_validation` sums complete base/candidate evaluation call walls.
+All `timing_ms` values are milliseconds. Every method emits `aggregation_wall`, `test_evaluation`, and `round_wall`. Visible-update methods additionally emit `model_training`, `attack_injection`, `server_validation`, and `python_array_conversion`. `model_training` sums complete per-client `train_local` call walls; `server_validation` sums complete base/candidate evaluation call walls.
 
 TDAW also emits `python_input_json_serialization`, `python_output_json_deserialization`, `bridge_call_wall`, `bridge_total_wall`, `rust_input_copy`, `rust_input_json_deserialization`, `rust_fingerprinting`, `rust_scoring_weighting`, `rust_aggregation`, `rust_output_array_conversion`, and `rust_output_json_serialization`. Baselines instead emit `baseline_aggregation` and `baseline_total_wall`.
 
-Wall totals overlap leaf phases and must not be added or stacked with their children. In particular, `bridge_call_wall` contains the Rust phases, `bridge_total_wall` contains the bridge path, and `aggregation_wall` contains the selected aggregation path. `round_wall` runs from client selection through diagnostics and client-decision emission; final aggregate/evaluation event writes occur afterward.
+SecAgg+ instead emits `secaggplus_setup`, `secaggplus_share_keys`, `secaggplus_collect_masked_vectors`, `secaggplus_unmask`, and `secaggplus_protocol`. It does not expose client-reported per-client work as trusted server timing.
+
+Wall totals overlap leaf phases and must not be added or stacked with their children. In particular, `bridge_call_wall` contains the Rust phases, `bridge_total_wall` contains the bridge path, `secaggplus_protocol` contains its four protocol stages, and `aggregation_wall` contains the selected aggregation path. `round_wall` runs from client selection through mode-specific aggregate bookkeeping; final aggregate/evaluation event writes occur afterward.
 
 ### `evaluation`
 

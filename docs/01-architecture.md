@@ -133,6 +133,7 @@ Only derived metadata and small samples:
 - comparison summaries.
 
 Never stream full model deltas to the browser.
+For `flower-secaggplus`, do not emit or display per-client fingerprints, anomaly scores, trust, weights, detector results, or honest-oracle distances. The browser receives global evaluation, aggregate-observable participant/dropout counts, protocol stage timings, and explicitly labeled application-payload estimates only.
 
 ## Local, Flower-visible, and Flower-SecAgg+ modes
 
@@ -151,7 +152,9 @@ flowchart TD
   SA --> X[No current-round per-client TDAW\nmeasure privacy-protocol overhead only]
 ```
 
-Flower SecAgg+ securely sums masked vectors so the server can recover the aggregate without inspecting each client's vector. Consequently, it is incompatible with the default server-side fingerprint/weight pipeline unless the scoring computation itself is redesigned using secure computation, verified client predicates, or another cryptographic protocol. That redesign is outside the workshop MVP.
+Flower SecAgg+ securely sums masked vectors so the server can recover the aggregate without inspecting each client's unmasked vector. The separate mode uses Flower 1.32.1's official `SecAggPlusWorkflow`/`secaggplus_mod` pairing and sample-weighted FedAvg; server candidate validation and the Rust TDAW call are disabled. Consequently, it is incompatible with the default server-side fingerprint/weight pipeline unless the scoring computation itself is redesigned using secure computation, verified client predicates, or another cryptographic protocol. That redesign is outside the workshop MVP.
+
+SecAgg+ overhead is recorded as server-observed workflow stage wall time and Flower `Record.count_bytes()` payload totals. Those payload totals exclude transport framing and are not network-interface byte counters. The paired plain-model estimate remains separate so overhead is reported without overstating measurement precision.
 
 ## Why not put everything in Rust?
 

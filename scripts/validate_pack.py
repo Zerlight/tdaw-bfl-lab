@@ -45,6 +45,7 @@ def _check_required_files(errors: list[str]) -> None:
         "apps/federation/uv.lock",
         "apps/web/.prettierignore",
         "pnpm-lock.yaml",
+        "configs/flower-secaggplus-smoke.toml",
         "configs/smoke.toml",
         "schemas/experiment.schema.json",
         "schemas/event.schema.json",

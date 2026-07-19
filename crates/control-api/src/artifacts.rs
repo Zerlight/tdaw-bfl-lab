@@ -117,6 +117,7 @@ impl RunArtifacts {
                     let round = required_round(line, &event, "round_aggregated")?;
                     let aggregate: RoundAggregatedPayload =
                         decode_payload(line, event.payload, "round_aggregated")?;
+                    validate_round_aggregated(line, &aggregate)?;
                     let parts = rounds.entry(round).or_default();
                     if parts.aggregate.replace(aggregate).is_some() {
                         return Err(invalid_event(
@@ -679,6 +680,109 @@ fn invalid_event(line: usize, context: &'static str, message: impl Into<String>)
         context,
         message: message.into(),
     }
+}
+
+fn invalid_secagg_metric(line: usize, message: impl Into<String>) -> ArtifactError {
+    invalid_event(line, "validating SecAgg+ metric arithmetic", message)
+}
+
+fn validate_round_aggregated(
+    line: usize,
+    aggregate: &RoundAggregatedPayload,
+) -> Result<(), ArtifactError> {
+    let Some(secure) = &aggregate.secure_aggregation else {
+        return Ok(());
+    };
+    let communication = &secure.communication;
+
+    let expected_dropout = secure
+        .sampled_client_count
+        .checked_sub(secure.contributing_client_count)
+        .ok_or_else(|| {
+            invalid_secagg_metric(
+                line,
+                "contributing_client_count must not exceed sampled_client_count",
+            )
+        })?;
+    if secure.dropout_count != expected_dropout {
+        return Err(invalid_secagg_metric(
+            line,
+            format!(
+                "dropout_count must equal sampled_client_count - contributing_client_count; \
+             expected {expected_dropout}, found {}",
+                secure.dropout_count
+            ),
+        ));
+    }
+
+    let expected_total = communication
+        .protocol_payload_bytes_sent
+        .checked_add(communication.protocol_payload_bytes_received)
+        .ok_or_else(|| {
+            invalid_secagg_metric(
+                line,
+                "sent and received protocol payload bytes overflow u64",
+            )
+        })?;
+    if communication.protocol_payload_bytes_total != expected_total {
+        return Err(invalid_secagg_metric(
+            line,
+            format!(
+                "protocol_payload_bytes_total must equal sent + received; expected \
+                 {expected_total}, found {}",
+                communication.protocol_payload_bytes_total
+            ),
+        ));
+    }
+
+    if communication.baseline_model_payload_bytes != aggregate.approximate_communication_bytes {
+        return Err(invalid_secagg_metric(
+            line,
+            format!(
+                "baseline_model_payload_bytes must equal approximate_communication_bytes; \
+                 expected {}, found {}",
+                aggregate.approximate_communication_bytes,
+                communication.baseline_model_payload_bytes
+            ),
+        ));
+    }
+    if communication.baseline_model_payload_bytes == 0 {
+        return Err(invalid_secagg_metric(
+            line,
+            "baseline_model_payload_bytes must be positive",
+        ));
+    }
+
+    let expected_overhead = i128::from(communication.protocol_payload_bytes_total)
+        - i128::from(communication.baseline_model_payload_bytes);
+    if i128::from(communication.payload_overhead_bytes) != expected_overhead {
+        return Err(invalid_secagg_metric(
+            line,
+            format!(
+                "payload_overhead_bytes must equal protocol total - baseline; expected \
+                 {expected_overhead}, found {}",
+                communication.payload_overhead_bytes
+            ),
+        ));
+    }
+
+    let expected_ratio = communication.payload_overhead_bytes as f64
+        / communication.baseline_model_payload_bytes as f64;
+    let ratio_tolerance = 1e-12_f64.max(expected_ratio.abs() * 1e-12);
+    if !communication.payload_overhead_ratio.is_finite()
+        || (communication.payload_overhead_ratio - expected_ratio).abs() > ratio_tolerance
+    {
+        return Err(invalid_secagg_metric(
+            line,
+            format!(
+                "payload_overhead_ratio must equal payload overhead / baseline; expected \
+                 {expected_ratio}, found {}",
+                communication.payload_overhead_ratio
+            ),
+        ));
+    }
+
+    Ok(())
 }
 
 fn validate_client_decision(line: usize, decision: &ClientDecision) -> Result<(), ArtifactError> {

@@ -232,6 +232,69 @@ fn aggregate_only_event_rejects_fabricated_detector_evidence() {
 }
 
 #[test]
+fn aggregate_only_event_rejects_inconsistent_participant_counts() {
+    let test_run = TestRun::new();
+    let mut aggregate = secagg_aggregated(1);
+    aggregate["payload"]["secure_aggregation"]["dropout_count"] = json!(2);
+    test_run.write_events(&[aggregate, test_evaluation(1, 0.8)]);
+
+    let error = test_run
+        .artifacts()
+        .metrics(0)
+        .expect_err("dropout count must match sampled and contributing clients");
+
+    assert!(
+        error
+            .to_string()
+            .contains("dropout_count must equal sampled_client_count")
+    );
+}
+
+#[test]
+fn aggregate_only_event_rejects_inconsistent_communication_arithmetic() {
+    let invalid_cases = [
+        (
+            "/payload/secure_aggregation/communication/protocol_payload_bytes_total",
+            json!(4001),
+            "protocol_payload_bytes_total must equal sent + received",
+        ),
+        (
+            "/payload/secure_aggregation/communication/baseline_model_payload_bytes",
+            json!(999),
+            "baseline_model_payload_bytes must equal approximate_communication_bytes",
+        ),
+        (
+            "/payload/secure_aggregation/communication/payload_overhead_bytes",
+            json!(2999),
+            "payload_overhead_bytes must equal protocol total - baseline",
+        ),
+        (
+            "/payload/secure_aggregation/communication/payload_overhead_ratio",
+            json!(2.9),
+            "payload_overhead_ratio must equal payload overhead / baseline",
+        ),
+    ];
+
+    for (pointer, replacement, expected_message) in invalid_cases {
+        let test_run = TestRun::new();
+        let mut aggregate = secagg_aggregated(1);
+        *aggregate
+            .pointer_mut(pointer)
+            .expect("test pointer must address a communication field") = replacement;
+        test_run.write_events(&[aggregate, test_evaluation(1, 0.8)]);
+
+        let error = test_run
+            .artifacts()
+            .metrics(0)
+            .expect_err("inconsistent communication arithmetic must be rejected");
+        assert!(
+            error.to_string().contains(expected_message),
+            "unexpected error for {pointer}: {error}"
+        );
+    }
+}
+
+#[test]
 fn malformed_event_reports_file_line_column_and_context() {
     let test_run = TestRun::new();
     let mut file = File::create(test_run.run.join(EVENTS_ARTIFACT)).expect("create events");
@@ -559,6 +622,11 @@ fn artifact_listing_omits_unapproved_files_and_paths() {
     fs::write(test_run.run.join("summary.json"), b"{}\n").expect("write summary");
     fs::write(test_run.run.join("full-model-update.json"), b"[1, 2, 3]\n")
         .expect("write forbidden artifact");
+    fs::write(
+        test_run.run.join("malicious-clients.private.json"),
+        b"{\"client_ids\":[\"client-01\"]}\n",
+    )
+    .expect("write private malicious-client artifact");
 
     let artifacts = test_run.artifacts().artifacts().expect("list artifacts");
 

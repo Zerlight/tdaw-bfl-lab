@@ -4,22 +4,28 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any, cast
 
 from jsonschema import Draft202012Validator, FormatChecker
 from jsonschema.exceptions import SchemaError
 
+from .attacks import select_malicious_clients
+from .config import ExperimentConfig
 from .events import hash_json
+from .seeding import derived_seed
 
 REQUIRED_SUCCESS_ARTIFACTS = (
     "resolved-config.json",
     "environment.json",
     "partition-manifest.json",
-    "malicious-clients.json",
     "events.jsonl",
     "summary.json",
 )
+MALICIOUS_CLIENTS_ARTIFACT = "malicious-clients.json"
+PRIVATE_MALICIOUS_CLIENTS_ARTIFACT = "malicious-clients.private.json"
+SECAGGPLUS_MODE = "flower-secaggplus"
 
 
 class ArtifactVerificationError(ValueError):
@@ -108,14 +114,38 @@ def verify_run_artifacts(run_dir: str | Path, event_schema: str | Path) -> None:
         payload.get("partition_manifest_hash"),
     )
 
-    malicious_record = _read_json_object(resolved_run_dir / "malicious-clients.json")
-    artifact_client_ids = _read_client_ids(
-        malicious_record.get("client_ids"), "malicious-clients.json client_ids"
-    )
-    event_client_ids = _read_client_ids(
-        payload.get("malicious_client_ids"), "run_started malicious_client_ids"
-    )
-    _require_match("malicious client IDs", artifact_client_ids, event_client_ids)
+    malicious_path = resolved_run_dir / MALICIOUS_CLIENTS_ARTIFACT
+    private_malicious_path = resolved_run_dir / PRIVATE_MALICIOUS_CLIENTS_ARTIFACT
+    if payload.get("mode") == SECAGGPLUS_MODE:
+        if malicious_path.exists():
+            raise ArtifactVerificationError(
+                "aggregate-only SecAgg+ runs must not contain malicious-clients.json"
+            )
+        if not private_malicious_path.is_file():
+            raise ArtifactVerificationError(
+                f"{resolved_run_dir}: missing required success artifacts: "
+                f"{PRIVATE_MALICIOUS_CLIENTS_ARTIFACT}"
+            )
+        _verify_private_malicious_clients(
+            private_malicious_path,
+            resolved_config,
+            partition_manifest,
+        )
+        _verify_secaggplus_public_evidence(events, payload, summary)
+    else:
+        if not malicious_path.is_file():
+            raise ArtifactVerificationError(
+                f"{resolved_run_dir}: missing required success artifacts: "
+                f"{MALICIOUS_CLIENTS_ARTIFACT}"
+            )
+        malicious_record = _read_json_object(malicious_path)
+        artifact_client_ids = _read_client_ids(
+            malicious_record.get("client_ids"), "malicious-clients.json client_ids"
+        )
+        event_client_ids = _read_client_ids(
+            payload.get("malicious_client_ids"), "run_started malicious_client_ids"
+        )
+        _require_match("malicious client IDs", artifact_client_ids, event_client_ids)
 
 
 def _read_json_object(path: Path) -> dict[str, Any]:
@@ -173,6 +203,138 @@ def _read_client_ids(value: Any, label: str) -> list[str]:
     if len(set(client_ids)) != len(client_ids):
         raise ArtifactVerificationError(f"{label} must not contain duplicates")
     return sorted(client_ids)
+
+
+_SECAGGPLUS_FORBIDDEN_PUBLIC_FIELDS = frozenset(
+    {
+        "accepted_count",
+        "anomaly_innovation",
+        "anomaly_score",
+        "client_decisions",
+        "client_id",
+        "component_scores",
+        "detector",
+        "fingerprint",
+        "is_configured_malicious_client",
+        "is_malicious_ground_truth",
+        "low_weight_threshold",
+        "malicious_client_ids",
+        "oracle_honest_mean_distance",
+        "reason_codes",
+        "rejected_count",
+        "selected_client_ids",
+        "trust",
+        "used_fallback",
+        "weight",
+        "weight_is_defined",
+    }
+)
+
+
+def _verify_secaggplus_public_evidence(
+    events: list[tuple[int, dict[str, Any]]],
+    run_started: dict[str, Any],
+    summary: dict[str, Any],
+) -> None:
+    if run_started.get("observability") != "aggregate_only":
+        raise ArtifactVerificationError(
+            "run_started observability must be 'aggregate_only' for Flower SecAgg+"
+        )
+    if summary.get("mode") != SECAGGPLUS_MODE or summary.get("observability") != "aggregate_only":
+        raise ArtifactVerificationError(
+            "summary.json must declare flower-secaggplus aggregate-only observability"
+        )
+
+    _reject_secure_only_fields(run_started, "run_started")
+    _reject_secure_only_fields(summary, "summary.json")
+    for line_number, event in events:
+        event_type = event["event_type"]
+        if event_type == "client_decision":
+            raise ArtifactVerificationError(
+                f"events.jsonl line {line_number}: client_decision is unavailable under "
+                "aggregate-only SecAgg+"
+            )
+        event_payload = cast(dict[str, Any], event["payload"])
+        _reject_secure_only_fields(
+            event_payload,
+            f"events.jsonl line {line_number} {event_type} payload",
+        )
+        if event_type in {"round_started", "round_aggregated"} and (
+            event_payload.get("observability") != "aggregate_only"
+        ):
+            raise ArtifactVerificationError(
+                f"events.jsonl line {line_number}: {event_type} must declare "
+                "aggregate-only observability"
+            )
+        if event_type == "round_aggregated" and (
+            event_payload.get("aggregation_backend") != "flower_secaggplus"
+        ):
+            raise ArtifactVerificationError(
+                f"events.jsonl line {line_number}: SecAgg+ round aggregate must use "
+                "flower_secaggplus backend"
+            )
+
+
+def _reject_secure_only_fields(value: dict[str, Any], label: str) -> None:
+    forbidden = sorted(_find_forbidden_public_fields(value))
+    if forbidden:
+        raise ArtifactVerificationError(
+            f"{label} exposes fields unavailable under aggregate-only SecAgg+: "
+            f"{', '.join(forbidden)}"
+        )
+
+
+def _find_forbidden_public_fields(value: Any) -> set[str]:
+    if isinstance(value, dict):
+        fields = set(value).intersection(_SECAGGPLUS_FORBIDDEN_PUBLIC_FIELDS)
+        for nested in value.values():
+            fields.update(_find_forbidden_public_fields(nested))
+        return fields
+    if isinstance(value, list):
+        list_fields: set[str] = set()
+        for nested in value:
+            list_fields.update(_find_forbidden_public_fields(nested))
+        return list_fields
+    return set()
+
+
+def _verify_private_malicious_clients(
+    path: Path,
+    resolved_config: dict[str, Any],
+    partition_manifest: dict[str, Any],
+) -> None:
+    try:
+        config = ExperimentConfig.from_mapping(resolved_config)
+    except (TypeError, ValueError) as error:
+        raise ArtifactVerificationError(
+            f"resolved-config.json is not a valid experiment configuration: {error}"
+        ) from error
+    clients = partition_manifest.get("clients")
+    if not isinstance(clients, dict) or any(not isinstance(key, str) for key in clients):
+        raise ArtifactVerificationError(
+            "partition-manifest.json clients must be an object keyed by client ID"
+        )
+    expected_client_ids = sorted(
+        select_malicious_clients(
+            sorted(clients),
+            config.attack.fraction,
+            derived_seed(config.run.seed, "malicious-selection"),
+        )
+    )
+    record = _read_json_object(path)
+    recorded_client_ids = _read_client_ids(
+        record.get("client_ids"),
+        "malicious-clients.private.json client_ids",
+    )
+    if recorded_client_ids != expected_client_ids:
+        raise ArtifactVerificationError(
+            "malicious-clients.private.json client_ids do not match the deterministic "
+            "server-side assignment"
+        )
+    if record.get("attack") != asdict(config.attack):
+        raise ArtifactVerificationError(
+            "malicious-clients.private.json attack does not match resolved-config.json"
+        )
 
 
 def _require_match(label: str, artifact_value: Any, event_value: Any) -> None:

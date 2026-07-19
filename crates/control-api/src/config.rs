@@ -256,10 +256,15 @@ fn validate_secaggplus_semantics(config: &Value, violations: &mut Vec<ConfigViol
                 message: "must be a power of two greater than secaggplus.quantization_range"
                     .to_owned(),
             });
-        } else if num_shares > modulus_range / quantization_range {
+        } else if selected_clients
+            .checked_mul(quantization_range)
+            .is_none_or(|capacity| capacity >= modulus_range)
+        {
             violations.push(ConfigViolation {
-                path: "/secaggplus/num_shares".to_owned(),
-                message: "would exceed the configured quantization/modulus capacity".to_owned(),
+                path: "/secaggplus/quantization_range".to_owned(),
+                message: format!(
+                    "the {selected_clients} selected clients would exhaust the configured modulus capacity"
+                ),
             });
         }
     }
@@ -411,8 +416,25 @@ mod tests {
         assert!(validator.validate(&even_shares).is_err());
 
         let mut overflow = valid_secaggplus_config();
-        overflow["secaggplus"]["quantization_range"] = json!(2147483648_u64);
+        overflow["data"]["num_clients"] = json!(5);
+        overflow["secaggplus"]["num_shares"] = json!(5);
+        overflow["secaggplus"]["quantization_range"] = json!(858993460_u64);
         assert!(validator.validate(&overflow).is_err());
+
+        let mut exact_capacity = valid_secaggplus_config();
+        exact_capacity["data"]["num_clients"] = json!(4);
+        exact_capacity["secaggplus"]["quantization_range"] = json!(1073741824_u64);
+        let ConfigError::InvalidConfig(violations) = validator
+            .validate(&exact_capacity)
+            .expect_err("exact modulus capacity must be rejected")
+        else {
+            panic!("expected exact-capacity violation")
+        };
+        assert!(
+            violations
+                .iter()
+                .any(|violation| violation.path == "/secaggplus/quantization_range")
+        );
     }
 
     #[test]

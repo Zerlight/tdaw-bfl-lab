@@ -45,6 +45,8 @@ Mode selects the experiment runtime; it is not a container-count control. The da
 - sample digit grid and label distribution;
 - artifact links.
 
+For `flower-secaggplus`, replace all client/detector/robustness panels with an aggregate-only explanation and protocol-cost views. Do not request or render client decisions, fingerprints, anomaly/trust/weight data, malicious weight mass, detector rates, or honest-oracle distance even if stale historical data contains those fields. Show global accuracy/loss, protocol participant/dropout counts, four SecAgg+ stage walls, total protocol wall, and the explicitly non-wire Flower record payload estimate.
+
 ### `/compare?ids=a,b`
 
 - aligned accuracy/loss curves;
@@ -52,6 +54,8 @@ Mode selects the experiment runtime; it is not a container-count control. The da
 - cost table;
 - configuration diff;
 - detector metric comparison.
+
+When either comparison run is aggregate-only, frame the result as utility plus privacy/observability and systems-cost trade-offs. Do not place an unavailable SecAgg+ detector value beside a visible-update detector value as though they were comparable zeroes.
 
 ## Client table columns
 

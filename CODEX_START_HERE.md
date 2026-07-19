@@ -74,7 +74,7 @@ Acceptance criteria:
 
 Port the same client training function into Flower's current `ClientApp`/`ServerApp` structure. Implement a custom visible-update strategy by overriding the server-side aggregation path. Keep the Rust function and event schema unchanged so local and Flower modes can be compared. After simulation equivalence passes, deploy the adapter to the long-lived Compose federation described above; container startup time is infrastructure setup, not round time.
 
-Only after that comparison works should you add a Flower SecAgg+ profile. In that profile, disable individual fingerprinting and clearly label the run as aggregate-only. Do not accept unverified client-supplied fingerprints as trustworthy evidence.
+The implemented Flower SecAgg+ profile is a separate aggregate-only FedAvg comparison. It disables individual fingerprinting and server validation, exposes only aggregate utility and protocol-cost observations, and never accepts client-supplied fingerprints as trustworthy evidence.
 
 ## Coding sequence
 

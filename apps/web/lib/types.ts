@@ -302,11 +302,14 @@ export const experimentConfigSchema = z
         path: ["secaggplus", "num_shares"],
       });
     }
-    if (secure.num_shares > secure.modulus_range / secure.quantization_range) {
+    if (
+      selectedClients >=
+      Math.ceil(secure.modulus_range / secure.quantization_range)
+    ) {
       context.addIssue({
         code: "custom",
-        message: "num_shares exceeds quantization/modulus capacity",
-        path: ["secaggplus", "num_shares"],
+        message: "selected clients exhaust quantization/modulus capacity",
+        path: ["secaggplus", "quantization_range"],
       });
     }
   });

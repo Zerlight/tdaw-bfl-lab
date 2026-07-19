@@ -15,7 +15,7 @@ use uuid::Uuid;
 
 use crate::artifacts::{ArtifactError, RunArtifacts};
 use crate::config::validate_experiment_name;
-use crate::store::{ExperimentRecord, ExperimentStatus, NewExperiment};
+use crate::store::{ExecutionMode, ExperimentRecord, ExperimentStatus, NewExperiment};
 
 use super::ControlPlane;
 use super::error::ApiError;
@@ -202,7 +202,8 @@ async fn get_metrics(
     let id = parse_id(&id)?;
     let Query(query) = query.map_err(ApiError::invalid_query)?;
     let limit = validate_limit(query.limit)?;
-    let Some(artifacts) = open_run_artifacts(&control, id).await? else {
+    let access = open_run_artifacts(&control, id).await?;
+    let Some(artifacts) = access.artifacts else {
         return Ok(Json(Vec::new()));
     };
     let mut metrics = match artifacts.metrics(query.after_round) {
@@ -231,17 +232,39 @@ async fn get_clients(
             "round must be at least 1",
         ));
     }
-    let Some(artifacts) = open_run_artifacts(&control, id).await? else {
-        return Ok(Json(Vec::new()));
+    let access = open_run_artifacts(&control, id).await?;
+    client_decisions_for_mode(
+        access.execution_mode,
+        access.artifacts.as_ref(),
+        query.round,
+        offset,
+        limit,
+    )
+    .map(Json)
+    .map_err(ApiError::from_artifact)
+}
+
+fn client_decisions_for_mode(
+    execution_mode: ExecutionMode,
+    artifacts: Option<&RunArtifacts>,
+    round: u32,
+    offset: usize,
+    limit: usize,
+) -> Result<Vec<crate::artifacts::ClientDecision>, ArtifactError> {
+    if execution_mode == ExecutionMode::FlowerSecaggplus {
+        return Ok(Vec::new());
+    }
+    let Some(artifacts) = artifacts else {
+        return Ok(Vec::new());
     };
-    let clients = match artifacts.clients(query.round) {
+    let clients = match artifacts.clients(round) {
         Ok(clients) => clients,
         Err(ArtifactError::NotFound {
             artifact: "events.jsonl",
         }) => Vec::new(),
-        Err(error) => return Err(ApiError::from_artifact(error)),
+        Err(error) => return Err(error),
     };
-    Ok(Json(clients.into_iter().skip(offset).take(limit).collect()))
+    Ok(clients.into_iter().skip(offset).take(limit).collect())
 }
 
 async fn get_samples(
@@ -249,9 +272,12 @@ async fn get_samples(
     Path(id): Path<String>,
 ) -> Result<Json<crate::artifacts::SampleCatalog>, ApiError> {
     let id = parse_id(&id)?;
-    let artifacts = open_run_artifacts(&control, id).await?.ok_or_else(|| {
-        ApiError::not_found("artifact_not_found", "samples.json is not available")
-    })?;
+    let artifacts = open_run_artifacts(&control, id)
+        .await?
+        .artifacts
+        .ok_or_else(|| {
+            ApiError::not_found("artifact_not_found", "samples.json is not available")
+        })?;
     artifacts
         .samples()
         .map(Json)
@@ -263,7 +289,8 @@ async fn get_artifacts(
     Path(id): Path<String>,
 ) -> Result<Json<Vec<crate::artifacts::ArtifactMetadata>>, ApiError> {
     let id = parse_id(&id)?;
-    let Some(artifacts) = open_run_artifacts(&control, id).await? else {
+    let access = open_run_artifacts(&control, id).await?;
+    let Some(artifacts) = access.artifacts else {
         return Ok(Json(Vec::new()));
     };
     artifacts
@@ -275,10 +302,14 @@ async fn get_artifacts(
 async fn open_run_artifacts(
     control: &ControlPlane,
     id: Uuid,
-) -> Result<Option<RunArtifacts>, ApiError> {
+) -> Result<RunArtifactAccess, ApiError> {
     let record = control.store.get(id).await.map_err(ApiError::from_store)?;
+    let execution_mode = record.execution_mode;
     let Some(run_dir) = record.artifact_path else {
-        return Ok(None);
+        return Ok(RunArtifactAccess {
+            execution_mode,
+            artifacts: None,
+        });
     };
     let open = if matches!(
         record.status,
@@ -289,10 +320,21 @@ async fn open_run_artifacts(
         RunArtifacts::open
     };
     match open(&control.data_root, &run_dir) {
-        Ok(artifacts) => Ok(Some(artifacts)),
-        Err(ArtifactError::NotFound { .. }) => Ok(None),
+        Ok(artifacts) => Ok(RunArtifactAccess {
+            execution_mode,
+            artifacts: Some(artifacts),
+        }),
+        Err(ArtifactError::NotFound { .. }) => Ok(RunArtifactAccess {
+            execution_mode,
+            artifacts: None,
+        }),
         Err(error) => Err(ApiError::from_artifact(error)),
     }
+}
+
+struct RunArtifactAccess {
+    execution_mode: ExecutionMode,
+    artifacts: Option<RunArtifacts>,
 }
 
 fn parse_id(value: &str) -> Result<Uuid, ApiError> {
@@ -327,5 +369,66 @@ fn validate_offset(offset: usize) -> Result<usize, ApiError> {
             "invalid_query",
             format!("offset must be at most {MAX_QUERY_OFFSET}"),
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use serde_json::json;
+    use tempfile::tempdir;
+
+    use super::*;
+
+    #[test]
+    fn aggregate_only_client_query_ignores_stale_client_decisions() {
+        let root = tempdir().expect("create artifact root");
+        let run_dir = root.path().join("run");
+        fs::create_dir(&run_dir).expect("create run directory");
+        let stale_decision = json!({
+            "schema_version": "2.0.0",
+            "event_id": "52f962b4-196f-4d7f-b9ce-fccf60c46b43",
+            "run_id": "b0dbfb68-7b4a-4bd8-96a3-94b4b874e036",
+            "timestamp_utc": "2026-07-18T01:02:03Z",
+            "event_type": "client_decision",
+            "round": 1,
+            "payload": {
+                "client_id": "client-03",
+                "sample_count": 500,
+                "is_malicious_ground_truth": true,
+                "is_configured_malicious_client": true,
+                "attack_type_ground_truth": "sign_flip",
+                "accepted": false,
+                "reason_codes": ["soft_rejected"],
+                "fingerprint": null,
+                "component_scores": {
+                    "norm": 0.8,
+                    "direction": 0.7,
+                    "sign": 0.6,
+                    "temporal": 0.5,
+                    "validation": 0.4
+                },
+                "anomaly_score": 0.9,
+                "anomaly_innovation": 0.2,
+                "trust": 0.1,
+                "weight": 0.0,
+                "weight_is_defined": true,
+                "training": {}
+            }
+        });
+        fs::write(run_dir.join("events.jsonl"), format!("{stale_decision}\n"))
+            .expect("write stale client decision");
+        let artifacts = RunArtifacts::open(root.path(), &run_dir).expect("open run artifacts");
+
+        let visible =
+            client_decisions_for_mode(ExecutionMode::FlowerVisible, Some(&artifacts), 1, 0, 100)
+                .expect("visible mode should project the fixture");
+        let aggregate_only =
+            client_decisions_for_mode(ExecutionMode::FlowerSecaggplus, Some(&artifacts), 1, 0, 100)
+                .expect("aggregate-only mode should not inspect client evidence");
+
+        assert_eq!(visible.len(), 1);
+        assert!(aggregate_only.is_empty());
     }
 }

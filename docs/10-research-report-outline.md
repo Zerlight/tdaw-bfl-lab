@@ -59,6 +59,7 @@
 - On-off behavior.
 - Runtime/communication.
 - Flower/SecAgg+ observability comparison.
+- SecAgg+ stage-time and application-payload overhead, with transport framing excluded and no per-client robustness claims.
 
 ## 8. Discussion
 

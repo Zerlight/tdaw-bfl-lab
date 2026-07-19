@@ -20,6 +20,7 @@ from ..seeding import derived_seed
 from ..visible import VisibleAggregationSession
 from .run_recorder import FlowerRunRecorder
 from .run_registry import load_run_registration
+from .secaggplus_server import run_secaggplus
 from .strategy import build_visible_update_strategy
 
 app = ServerApp()
@@ -27,8 +28,11 @@ app = ServerApp()
 
 @app.main()
 def main(grid: Grid, context: Context) -> None:
-    """Run one registered visible-update experiment on a long-lived federation."""
+    """Dispatch one registered Flower experiment by its observability mode."""
     registration = load_run_registration(context.run_config)
+    if registration.config.execution.mode == "flower-secaggplus":
+        run_secaggplus(grid, context, registration)
+        return
     config = registration.config
     run_id = registration.project_run_id
     run_dir = registration.artifact_path

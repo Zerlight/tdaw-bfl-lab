@@ -201,6 +201,8 @@ Tasks:
 - measure protocol runtime and communication overhead;
 - document the incompatibility clearly in UI and report.
 
+Implementation status (July 2026): the combined Flower application dispatches registered `flower-secaggplus` runs through the official `SecAggPlusWorkflow`/`secaggplus_mod` contract while preserving the shared MNIST model, data, training, and attack functions. Aggregate-only artifacts omit client decisions, detector/oracle evidence, and TDAW calls; they record protocol stage walls and server-observed Flower record payload estimates. A live authenticated paired run remains an experiment/deployment acceptance check.
+
 Acceptance:
 
 - individual updates are not exposed to server code in this mode;

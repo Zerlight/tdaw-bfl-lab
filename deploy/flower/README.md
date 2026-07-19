@@ -1,8 +1,8 @@
-# Flower visible-update deployment
+# Flower deployment
 
 This directory defines the five-client workshop federation. It is long-lived infrastructure: one SuperLink and five explicit SuperNodes stay up across rounds and runs, while Flower starts each run's `ServerApp` and `ClientApp` processes inside those containers with explicit `subprocess` isolation.
 
-The deployment is intentionally limited to `flower-visible`. It does not provide SecAgg+ or a `process`-isolation profile.
+The same long-lived federation runs either `flower-visible` or the separate aggregate-only `flower-secaggplus` mode selected by each registered experiment. It does not provide a `process`-isolation profile.
 
 ## Gate: prove simulation equivalence first
 
@@ -16,6 +16,20 @@ uv run --project apps/federation --locked pytest \
 ```
 
 That test exercises real Flower messages and the same shared visible-update/Rust aggregation path used by `local-research`. Container startup is not evidence of scientific equivalence.
+
+The separate SecAgg+ gate exercises the current official four-stage workflow with three persistent in-process clients and verifies the aggregate-only run artifacts:
+
+```bash
+uv run --project apps/federation --locked pytest \
+  -c apps/federation/pyproject.toml \
+  apps/federation/tests/test_flower_secaggplus.py
+```
+
+## Aggregate-only SecAgg+ mode
+
+Register `configs/flower-secaggplus-smoke.toml` to run the secure comparison on this same federation. It uses Flower's `secaggplus_mod` and `SecAggPlusWorkflow` with FedAvg; it does not reuse server-side TDAW and does not ingest client fingerprints or client metric evidence. Distributed evaluation is disabled, so only centralized global-model test metrics are exposed.
+
+Round timing separates the four protocol stages and the centralized test. The masked-vector collection stage includes local training, masking, and network waits. Communication totals use Flower application-record byte counts; they exclude protobuf/transport framing and TLS, so deployment-level transport counters should be recorded separately when available. Secure events and summaries contain aggregate counts, protocol timing, communication overhead, and global evaluation only. The deterministic attacker assignment is stored as `malicious-clients.private.json` on the server for reproducibility and is not exposed by the control API.
 
 ## Topology and trust boundary
 
@@ -31,7 +45,7 @@ Flower 1.32.1 does not expose a SuperNode's `node-config` through the server-sid
 
 Never derive identity from a metric returned by a client, a container name, a Compose ordinal, or a client-reported partition. Reject unknown, duplicate, or remapped node IDs. Store Flower node IDs as decimal strings in JSON because they are unsigned 64-bit values and can exceed JavaScript's exact integer range; convert them to Python integers once at the validated ServerApp boundary.
 
-The default `compose.yaml` uses Flower's insecure transport and is only a local plumbing smoke profile. It cannot prove the identity binding above. `compose.auth.yaml` adds TLS and CLI-managed per-node authentication and is the profile for recorded `flower-visible` runs.
+The default `compose.yaml` uses Flower's insecure transport and is only a local plumbing smoke profile. It cannot prove the identity binding above. `compose.auth.yaml` adds TLS and CLI-managed per-node authentication and is the profile for recorded `flower-visible` and `flower-secaggplus` runs.
 
 ## Filesystem and credential boundaries
 
@@ -226,6 +240,8 @@ docker compose \
 
 ## Official references
 
+- [Flower secure aggregation example](https://flower.ai/docs/examples/flower-secure-aggregation.html)
+- [Flower secure aggregation protocols](https://flower.ai/docs/framework/explanation-ref-secure-aggregation-protocols.html)
 - [Flower 1.32.x PyTorch quickstart](https://flower.ai/docs/framework/tutorial-quickstart-pytorch.html)
 - [Flower FAB format version](https://flower.ai/docs/hub/fab-format-version.html)
 - [Flower Deployment Runtime](https://flower.ai/docs/framework/how-to-run-flower-with-deployment-engine.html)

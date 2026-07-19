@@ -1,4 +1,4 @@
-"""Server-only registration boundary for Flower-visible runs."""
+"""Server-only registration boundary for Flower experiment runs."""
 
 from __future__ import annotations
 
@@ -106,8 +106,8 @@ def load_run_registration(run_config: dict[str, bool | float | int | str]) -> Fl
     if not isinstance(raw_config, dict):
         raise ValueError("Flower run registration experiment_config must be an object")
     config = ExperimentConfig.from_mapping(raw_config)
-    if config.execution.mode != "flower-visible":
-        raise ValueError("Flower ServerApp requires execution.mode='flower-visible'")
+    if config.execution.mode not in {"flower-visible", "flower-secaggplus"}:
+        raise ValueError("Flower ServerApp requires a Flower execution mode")
 
     identity_mode = value.get("identity_mode")
     if identity_mode not in {"manifest", "simulation-assigned"}:

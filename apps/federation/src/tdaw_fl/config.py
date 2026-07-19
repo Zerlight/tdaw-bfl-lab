@@ -75,6 +75,17 @@ class ExecutionConfig:
 
 
 @dataclass(frozen=True)
+class SecAggPlusConfig:
+    num_shares: int = 3
+    reconstruction_threshold: int = 2
+    max_weight: float = 9000.0
+    clipping_range: float = 8.0
+    quantization_range: int = 2**22
+    modulus_range: int = 2**32
+    timeout_seconds: float = 120.0
+
+
+@dataclass(frozen=True)
 class ExperimentConfig:
     run: RunConfig = field(default_factory=RunConfig)
     model: ModelConfig = field(default_factory=ModelConfig)
@@ -83,6 +94,7 @@ class ExperimentConfig:
     aggregation: AggregationConfig = field(default_factory=AggregationConfig)
     attack: AttackConfig = field(default_factory=AttackConfig)
     execution: ExecutionConfig = field(default_factory=ExecutionConfig)
+    secaggplus: SecAggPlusConfig | None = None
 
     @classmethod
     def from_file(cls, path: str | Path) -> Self:
@@ -104,7 +116,16 @@ class ExperimentConfig:
             raise ValueError("experiment config must be an object")
         _reject_unknown_keys(
             raw,
-            {"run", "model", "data", "training", "aggregation", "attack", "execution"},
+            {
+                "run",
+                "model",
+                "data",
+                "training",
+                "aggregation",
+                "attack",
+                "execution",
+                "secaggplus",
+            },
             "experiment config",
         )
 
@@ -115,6 +136,7 @@ class ExperimentConfig:
         aggregation_raw = _section_mapping(raw, "aggregation", AggregationConfig)
         attack_raw = _section_mapping(raw, "attack", AttackConfig)
         execution_raw = _section_mapping(raw, "execution", ExecutionConfig)
+        secaggplus_raw = _optional_section_mapping(raw, "secaggplus", SecAggPlusConfig)
 
         aggregation_raw = dict(aggregation_raw)
         if (
@@ -131,6 +153,7 @@ class ExperimentConfig:
             aggregation=AggregationConfig(**aggregation_raw),
             attack=AttackConfig(**attack_raw),
             execution=ExecutionConfig(**execution_raw),
+            secaggplus=(None if secaggplus_raw is None else SecAggPlusConfig(**secaggplus_raw)),
         )
         config.validate()
         return config
@@ -267,6 +290,67 @@ class ExperimentConfig:
         )
         _require_boolean(self.execution.emit_stdout_events, "execution.emit_stdout_events")
 
+        if self.execution.mode == "flower-secaggplus":
+            if self.aggregation.method != "fedavg":
+                raise ValueError("flower-secaggplus requires aggregation.method='fedavg'")
+            if self.aggregation.tdaw_variant is not None:
+                raise ValueError("flower-secaggplus requires aggregation.tdaw_variant=null")
+            if self.aggregation.server_validation:
+                raise ValueError("flower-secaggplus requires aggregation.server_validation=false")
+            if self.secaggplus is None:
+                raise ValueError("flower-secaggplus requires a top-level secaggplus section")
+            self._validate_secaggplus(self.secaggplus)
+        elif self.secaggplus is not None:
+            raise ValueError(
+                "secaggplus configuration is only valid for execution.mode='flower-secaggplus'"
+            )
+
+    def _validate_secaggplus(self, config: SecAggPlusConfig) -> None:
+        if self.clients_per_round < 3:
+            raise ValueError("flower-secaggplus requires at least 3 clients per round")
+        _require_integer(config.num_shares, "secaggplus.num_shares")
+        if config.num_shares < 3:
+            raise ValueError("secaggplus.num_shares must be at least 3")
+        if config.num_shares > self.clients_per_round:
+            raise ValueError("secaggplus.num_shares cannot exceed the configured clients per round")
+        if config.num_shares < self.clients_per_round and config.num_shares & 1 == 0:
+            raise ValueError(
+                "secaggplus.num_shares must be odd when below the configured clients per round"
+            )
+        _require_integer(
+            config.reconstruction_threshold,
+            "secaggplus.reconstruction_threshold",
+        )
+        if config.reconstruction_threshold < 2:
+            raise ValueError("secaggplus.reconstruction_threshold must be at least 2")
+        if config.reconstruction_threshold >= config.num_shares:
+            raise ValueError(
+                "secaggplus.reconstruction_threshold must be less than secaggplus.num_shares"
+            )
+
+        for field_name, value in (
+            ("max_weight", config.max_weight),
+            ("clipping_range", config.clipping_range),
+            ("timeout_seconds", config.timeout_seconds),
+        ):
+            _require_finite_number(value, f"secaggplus.{field_name}")
+            if value <= 0:
+                raise ValueError(f"secaggplus.{field_name} must be positive")
+
+        _require_integer(config.quantization_range, "secaggplus.quantization_range")
+        if config.quantization_range <= 0:
+            raise ValueError("secaggplus.quantization_range must be positive")
+        _require_integer(config.modulus_range, "secaggplus.modulus_range")
+        if config.modulus_range <= config.quantization_range:
+            raise ValueError("secaggplus.modulus_range must exceed secaggplus.quantization_range")
+        if config.modulus_range > 2**32 or config.modulus_range.bit_count() != 1:
+            raise ValueError("secaggplus.modulus_range must be a power of two no larger than 2**32")
+        if self.clients_per_round * config.quantization_range >= config.modulus_range:
+            raise ValueError(
+                "clients_per_round times secaggplus.quantization_range must be less than "
+                "secaggplus.modulus_range"
+            )
+
     def _validate_history_ablation(self, variant: str, *, expected_rho: float | None) -> None:
         tdaw = self.aggregation.tdaw
         zero_fields = (
@@ -313,7 +397,13 @@ class ExperimentConfig:
         return max(2, min(self.data.num_clients, requested))
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        value = asdict(self)
+        if self.secaggplus is None:
+            del value["secaggplus"]
+        else:
+            value["aggregation"].pop("low_weight_threshold")
+            value["aggregation"].pop("tdaw")
+        return value
 
 
 def _section_mapping(raw: dict[str, Any], section: str, config_type: type[Any]) -> dict[str, Any]:
@@ -322,6 +412,14 @@ def _section_mapping(raw: dict[str, Any], section: str, config_type: type[Any]) 
         raise ValueError(f"{section} must be an object")
     _reject_unknown_keys(value, {item.name for item in fields(config_type)}, section)
     return value
+
+
+def _optional_section_mapping(
+    raw: dict[str, Any], section: str, config_type: type[Any]
+) -> dict[str, Any] | None:
+    if section not in raw:
+        return None
+    return _section_mapping(raw, section, config_type)
 
 
 def _reject_unknown_keys(raw: dict[str, Any], allowed: set[str], path: str) -> None:

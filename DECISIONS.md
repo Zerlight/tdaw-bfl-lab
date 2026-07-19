@@ -16,3 +16,4 @@ This file summarizes active decisions. Detailed rationale is in `docs/adr/`.
 | ADR-0010 | Omit missing optional fingerprint evidence from temporal drift instead of substituting numeric zero. | Accepted |
 | ADR-0011 | Enforce experiment schemas as executable reproducibility boundaries for local runs. | Accepted |
 | ADR-0012 | License first-party repository source and documentation under MIT; retain third-party terms. | Accepted |
+| ADR-0013 | Run Flower SecAgg+ as FedAvg-only aggregate-observable workflow and report protocol payload estimates separately from transport bytes. | Accepted |

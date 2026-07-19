@@ -326,6 +326,11 @@ impl ControlPlane {
                     %track_error,
                     "terminal Flower run ID could not be attached to its lifecycle"
                 );
+                // Preserve ownership across transient failures; only a durable identity
+                // collision makes an ID-less terminal record the safe fallback.
+                if !matches!(track_error, StoreError::ExecutionIdentityInUse) {
+                    return UntrackedFlowerAttempt::Retain(Some(terminal));
+                }
                 let outcome = unattached_flower_outcome(terminal, latest.cancellation_reason);
                 match self
                     .store

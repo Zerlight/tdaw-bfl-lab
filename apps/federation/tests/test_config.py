@@ -34,6 +34,114 @@ def test_flower_mode_is_valid_at_contract_level() -> None:
     assert config.aggregation.tdaw_variant == "full"
 
 
+def test_secaggplus_profile_is_strictly_aggregate_only() -> None:
+    config = _load_config("flower-secaggplus-smoke.toml")
+
+    assert config.execution.mode == "flower-secaggplus"
+    assert config.aggregation.method == "fedavg"
+    assert config.aggregation.tdaw_variant is None
+    assert config.aggregation.server_validation is False
+    assert config.secaggplus is not None
+    assert config.secaggplus.num_shares == 3
+    assert config.secaggplus.reconstruction_threshold == 2
+    resolved = config.to_dict()
+    assert resolved["secaggplus"]["max_weight"] == 9000.0
+    assert "low_weight_threshold" not in resolved["aggregation"]
+    assert "tdaw" not in resolved["aggregation"]
+    assert resolved["aggregation"]["trim_fraction"] == pytest.approx(0.2)
+
+
+def test_non_secaggplus_resolved_config_omits_protocol_section() -> None:
+    assert "secaggplus" not in _load_config("flower-visible-smoke.toml").to_dict()
+
+
+@pytest.mark.parametrize(
+    ("override", "message"),
+    [
+        ({"aggregation": {"method": "tdaw"}}, "aggregation.method='fedavg'"),
+        (
+            {"aggregation": {"method": "fedavg", "server_validation": True}},
+            "server_validation=false",
+        ),
+        ({"secaggplus": None}, "top-level secaggplus section"),
+    ],
+)
+def test_secaggplus_mode_rejects_visible_update_policy(
+    override: dict[str, Any], message: str
+) -> None:
+    raw = _load_config("flower-secaggplus-smoke.toml").to_dict()
+    for section, value in override.items():
+        if value is None:
+            raw.pop(section)
+        else:
+            raw[section].update(value)
+
+    with pytest.raises(ValueError, match=message):
+        ExperimentConfig.from_mapping(raw)
+
+
+def test_secaggplus_max_weight_and_share_threshold_are_validated() -> None:
+    raw = _load_config("flower-secaggplus-smoke.toml").to_dict()
+    raw["secaggplus"]["num_shares"] = 2
+    with pytest.raises(ValueError, match="num_shares must be at least 3"):
+        ExperimentConfig.from_mapping(raw)
+
+    raw = _load_config("flower-secaggplus-smoke.toml").to_dict()
+    raw["secaggplus"]["reconstruction_threshold"] = 3
+    with pytest.raises(ValueError, match="must be less than"):
+        ExperimentConfig.from_mapping(raw)
+
+
+def test_secaggplus_requires_three_sampled_clients() -> None:
+    raw = _load_config("flower-secaggplus-smoke.toml").to_dict()
+    raw["data"]["num_clients"] = 2
+
+    with pytest.raises(ValueError, match="at least 3 clients per round"):
+        ExperimentConfig.from_mapping(raw)
+
+
+@pytest.mark.parametrize("field", ["num_shares", "reconstruction_threshold"])
+def test_secaggplus_rejects_fractional_share_counts(field: str) -> None:
+    raw = _load_config("flower-secaggplus-smoke.toml").to_dict()
+    raw["secaggplus"][field] = 0.6
+
+    with pytest.raises(ValueError, match=f"secaggplus.{field} must be an integer"):
+        ExperimentConfig.from_mapping(raw)
+
+
+def test_secaggplus_rejects_more_shares_than_sampled_clients() -> None:
+    raw = _load_config("flower-secaggplus-smoke.toml").to_dict()
+    raw["secaggplus"]["num_shares"] = 6
+
+    with pytest.raises(ValueError, match="cannot exceed"):
+        ExperimentConfig.from_mapping(raw)
+
+
+def test_secaggplus_rejects_even_share_count_below_sampled_clients() -> None:
+    raw = _load_config("flower-secaggplus-smoke.toml").to_dict()
+    raw["secaggplus"]["num_shares"] = 4
+
+    with pytest.raises(ValueError, match="must be odd"):
+        ExperimentConfig.from_mapping(raw)
+
+
+def test_secaggplus_rejects_quantization_overflow_risk() -> None:
+    raw = _load_config("flower-secaggplus-smoke.toml").to_dict()
+    raw["secaggplus"]["quantization_range"] = raw["secaggplus"]["modulus_range"] // 3
+
+    with pytest.raises(ValueError, match="clients_per_round times"):
+        ExperimentConfig.from_mapping(raw)
+
+
+def test_secaggplus_rejects_exact_quantization_capacity() -> None:
+    raw = _load_config("flower-secaggplus-smoke.toml").to_dict()
+    raw["data"]["num_clients"] = 4
+    raw["secaggplus"]["quantization_range"] = raw["secaggplus"]["modulus_range"] // 4
+
+    with pytest.raises(ValueError, match="must be less than"):
+        ExperimentConfig.from_mapping(raw)
+
+
 def test_invalid_attack_fraction_is_rejected() -> None:
     with pytest.raises(ValueError, match=r"attack\.fraction"):
         ExperimentConfig.from_mapping({"attack": {"fraction": 1.0}})
@@ -56,6 +164,7 @@ def test_attack_scales_must_be_positive(field: str, value: float) -> None:
         {"aggregation": {"unexpected": True}},
         {"attack": {"unexpected": True}},
         {"execution": {"unexpected": True}},
+        {"secaggplus": {"unexpected": True}},
     ],
 )
 def test_unknown_python_config_keys_are_rejected(raw: dict[str, Any]) -> None:

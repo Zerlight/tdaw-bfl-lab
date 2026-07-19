@@ -38,6 +38,14 @@ def encode_client_config(config: ExperimentConfig) -> bytes:
             "emit_stdout_events": False,
         },
     }
+    if config.execution.mode == "flower-secaggplus":
+        if config.secaggplus is None:
+            raise ValueError("flower-secaggplus client config requires protocol parameters")
+        client_config["aggregation"] = {
+            "method": "fedavg",
+            "server_validation": False,
+        }
+        client_config["secaggplus"] = asdict(config.secaggplus)
     return json.dumps(client_config, sort_keys=True, separators=(",", ":")).encode()
 
 
@@ -53,8 +61,8 @@ def decode_client_config(record: ConfigRecord) -> ExperimentConfig:
     if not isinstance(value, dict):
         raise ValueError(f"{CLIENT_CONFIG_JSON_KEY} must decode to an object")
     config = ExperimentConfig.from_mapping(value)
-    if config.execution.mode != "flower-visible":
-        raise ValueError("Flower ClientApp requires execution.mode='flower-visible'")
+    if config.execution.mode not in {"flower-visible", "flower-secaggplus"}:
+        raise ValueError("Flower ClientApp requires a Flower execution mode")
     return config
 
 

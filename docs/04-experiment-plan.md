@@ -103,7 +103,9 @@ TDAW additionally reports `python_array_conversion`, `python_input_json_serializ
 
 Baselines additionally report `python_array_conversion`, `baseline_aggregation`, and `baseline_total_wall`. `aggregation_backend` is `numpy` for FedAvg, `rust_bridge` for a Rust coordinate-median/trimmed-mean call, or `numpy_fallback` when the explicitly enabled fallback runs.
 
-Wall totals overlap their leaf phases: for example, `bridge_call_wall` contains the Rust phases, `bridge_total_wall` contains bridge conversion/serialization/call/deserialization work, and `aggregation_wall` contains the selected aggregation path. `round_wall` runs from client selection through diagnostics and client-decision emission; final aggregate/evaluation event writes occur afterward. Do not sum or stack a wall total together with phases it already contains. Also report estimated bytes sent/received and SecAgg+ overhead in the separate strict comparison.
+SecAgg+ reports `secaggplus_setup`, `secaggplus_share_keys`, `secaggplus_collect_masked_vectors`, `secaggplus_unmask`, and `secaggplus_protocol`; it does not expose per-client training, attack, validation, bridge, detector, or oracle timings. Its communication record sums server-observed Flower `Record.count_bytes()` values and explicitly excludes transport framing. Compare that estimate with the paired plain-model payload and report both absolute overhead and ratio. Transport-level Flower runtime counters, when collected, remain a separately labeled deployment measurement.
+
+Wall totals overlap their leaf phases: for example, `bridge_call_wall` contains the Rust phases, `bridge_total_wall` contains the bridge path, `secaggplus_protocol` contains its four secure-aggregation stages, and `aggregation_wall` contains the selected aggregation path. `round_wall` runs from client selection through the mode's final aggregate bookkeeping; final aggregate/evaluation event writes occur afterward. Do not sum or stack a wall total together with phases it already contains.
 
 ### Stability/fairness diagnostics
 
@@ -186,8 +188,10 @@ events.jsonl
 summary.json
 ```
 
+Aggregate-only SecAgg+ runs replace `malicious-clients.json` with the server-only `malicious-clients.private.json`. The deterministic assignment remains part of the reproducibility record, but its client identities are excluded from JSONL events, summaries, the control API artifact allowlist, and the dashboard.
+
 The resolved configuration—not the original partial TOML—is the source of truth for analysis. Before round 1, the runner expands a partial `aggregation.tdaw` object through the authoritative Rust defaults and persists that complete object in `resolved-config.json`. Flower-visible runs additionally record `flower_run_id`, the observed-node-to-logical-client mapping, pinned container images, isolation profile, and resource limits in `environment.json` or a referenced deployment manifest. TDAW history is scoped by project `run_id` and cannot carry across runs merely because the federation is long-lived.
 
-The partition manifest records named seeds for the train/validation split, client partitioning, and test subset, plus the calibration-set label histogram required to interpret server-validation bias. `mise run run-smoke` validates the six required successful-run artifacts, their cross-file hashes and IDs, and every emitted event against `schemas/event.schema.json`.
+The partition manifest records named seeds for the train/validation split, client partitioning, and test subset, plus the calibration-set label histogram required to interpret server-validation bias. `mise run run-smoke` validates the six mode-appropriate required successful-run artifacts, their cross-file hashes and IDs, and every emitted event against `schemas/event.schema.json`.
 
 When a run is supervised by the paired sweep (or later by the control API), the supervisor also captures `stdout.log` and `stderr.log` beside these artifacts. The sweep checkpoints its consolidated tables after each finished case; interruption preserves every prior checkpoint, while output from the currently active child is captured only after that child exits.
