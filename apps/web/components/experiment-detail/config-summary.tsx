@@ -48,14 +48,20 @@ export function ConfigSummary({
     "training",
     "client_fraction",
   ]);
+  const aggregateOnly = mode === "flower-secaggplus";
+  const secureProfile = currentConfig?.secaggplus;
 
   const settings = [
     ["Mode", formatConfigValue(mode)],
     [
       "Aggregator",
-      method
-        ? `${formatConfigValue(method)}${variant ? ` · ${formatConfigValue(variant)}` : ""}`
-        : "—",
+      aggregateOnly
+        ? secureProfile
+          ? "FedAvg · secure sum"
+          : "Legacy incompatible draft"
+        : method
+          ? `${formatConfigValue(method)}${variant ? ` · ${formatConfigValue(variant)}` : ""}`
+          : "—",
     ],
     [
       "Rounds",
@@ -85,6 +91,15 @@ export function ConfigSummary({
         : "—",
     ],
     ["Seed", formatConfigValue(readConfigValue(experiment, ["run", "seed"]))],
+    ...(aggregateOnly
+      ? [
+          ["SecAgg+ shares", formatConfigValue(secureProfile?.num_shares)],
+          [
+            "Reconstruction threshold",
+            formatConfigValue(secureProfile?.reconstruction_threshold),
+          ],
+        ]
+      : []),
   ];
 
   return (
@@ -108,10 +123,16 @@ export function ConfigSummary({
             </div>
           ))}
         </dl>
-        <Alert variant={currentConfig ? "info" : "warning"}>
+        <Alert
+          variant={
+            currentConfig && (!aggregateOnly || secureProfile)
+              ? "info"
+              : "warning"
+          }
+        >
           {!currentConfig ? (
             <TriangleAlert aria-hidden="true" data-icon="inline-start" />
-          ) : currentConfig.execution.mode === "flower-secaggplus" ? (
+          ) : aggregateOnly ? (
             <LockKeyhole aria-hidden="true" data-icon="inline-start" />
           ) : (
             <Eye aria-hidden="true" data-icon="inline-start" />
@@ -119,15 +140,19 @@ export function ConfigSummary({
           <AlertTitle>
             {!currentConfig
               ? "Privacy mode unavailable"
-              : currentConfig.execution.mode === "flower-secaggplus"
-                ? "Aggregate-only SecAgg+ mode"
+              : aggregateOnly
+                ? secureProfile
+                  ? "Secure aggregate-only comparison"
+                  : "Legacy aggregate-only draft"
                 : "Research-visible model deltas"}
           </AlertTitle>
           <AlertDescription>
             {!currentConfig
               ? "This dashboard cannot infer privacy properties from an unrecognized configuration shape."
-              : currentConfig.execution.mode === "flower-secaggplus"
-                ? "This aggregate-only mode must not expose client fingerprints or decisions."
+              : aggregateOnly
+                ? secureProfile
+                  ? "SecAgg+ reveals only the aggregate to server code. TDAW, candidate validation, fingerprints, trust, client weights, detector scores, and honest-only oracle evidence are unavailable by design."
+                  : "This historical draft predates the required SecAgg+ protocol profile and cannot start as stored. Recreate it to apply the current official-example settings; the dashboard will not invent missing cryptographic parameters."
                 : "The server inspects individual client model deltas for scoring. This mode does not claim secure aggregation, client privacy, or production security."}
           </AlertDescription>
         </Alert>

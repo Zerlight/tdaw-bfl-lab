@@ -4,6 +4,7 @@ import {
   ArrowLeftIcon,
   ArrowRightLeftIcon,
   CircleAlertIcon,
+  LockKeyholeIcon,
 } from "lucide-react";
 import Link from "next/link";
 
@@ -33,6 +34,7 @@ import {
 import { ButtonGroup } from "@/components/ui/group";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
+import { isAggregateOnlyExperiment } from "@/lib/types";
 
 export function CompareView({ ids }: { ids: string[] }) {
   const hasValidSelection = ids.length === 2 && ids[0] !== ids[1];
@@ -49,7 +51,7 @@ export function CompareView({ ids }: { ids: string[] }) {
           <EmptyTitle>Select exactly two runs</EmptyTitle>
           <EmptyDescription>
             Choose two different experiments from the run list to compare their
-            utility, detector evidence, and cost.
+            utility, observability, and cost.
           </EmptyDescription>
         </EmptyHeader>
         <EmptyContent>
@@ -86,6 +88,9 @@ export function CompareView({ ids }: { ids: string[] }) {
   }
 
   const swapHref = `/compare?ids=${encodeURIComponent(ids[1])},${encodeURIComponent(ids[0])}`;
+  const showDetectorEvidence =
+    !isAggregateOnlyExperiment(left.experiment) &&
+    !isAggregateOnlyExperiment(right.experiment);
 
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5">
@@ -106,7 +111,8 @@ export function CompareView({ ids }: { ids: string[] }) {
           </Breadcrumb>
           <CardTitle render={<h1 />}>Compare runs</CardTitle>
           <CardDescription>
-            Aligned utility, robustness, and cost evidence for two experiments.
+            Aligned utility, observability, and systems cost for two
+            experiments.
           </CardDescription>
         </div>
         <ButtonGroup>
@@ -133,21 +139,37 @@ export function CompareView({ ids }: { ids: string[] }) {
         </Alert>
       ) : null}
 
+      {!showDetectorEvidence ? (
+        <Alert variant="info">
+          <LockKeyholeIcon aria-hidden="true" data-icon="inline-start" />
+          <AlertTitle>Aggregate-only comparison boundary</AlertTitle>
+          <AlertDescription>
+            This comparison includes SecAgg+. Model utility and measured
+            protocol cost remain comparable, but per-client detector, oracle,
+            fingerprint, trust, and weight evidence is hidden because the
+            secure-aggregation server cannot observe it.
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
       <CompareSummary
         left={left.experiment}
         leftMetrics={left.metrics}
         right={right.experiment}
         rightMetrics={right.metrics}
+        showDetectorEvidence={showDetectorEvidence}
       />
       <CompareAnalysis
         leftMetrics={left.metrics}
         rightMetrics={right.metrics}
+        showDetectorEvidence={showDetectorEvidence}
       />
       <CompareTables
         left={left.experiment}
         leftMetrics={left.metrics}
         right={right.experiment}
         rightMetrics={right.metrics}
+        showDetectorEvidence={showDetectorEvidence}
       />
     </div>
   );

@@ -51,7 +51,7 @@ export const MODE_OPTIONS: Option[] = [
   { label: "Local research", value: "local-research" },
   { label: "Flower · visible updates", value: "flower-visible" },
   {
-    label: "Flower · SecAgg+ (not startable)",
+    label: "Flower · SecAgg+ aggregate only",
     value: "flower-secaggplus",
   },
 ];
@@ -95,6 +95,7 @@ const HUMAN_NAMES: Record<string, string> = {
   dirichlet: "Dirichlet",
   fedavg: "FedAvg",
   fingerprint_only: "fingerprint only",
+  flower_secaggplus: "Flower SecAgg+ aggregate only",
   flower_visible: "Flower visible",
   full: "full TDAW",
   gaussian: "Gaussian",

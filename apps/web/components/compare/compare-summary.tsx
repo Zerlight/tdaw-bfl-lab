@@ -13,6 +13,7 @@ import {
   formatMilliseconds,
   formatNumber,
   formatPercent,
+  formatSignedPercent,
   runLabel,
   statusVariant,
   sum,
@@ -28,11 +29,13 @@ export function CompareSummary({
   leftMetrics,
   right,
   rightMetrics,
+  showDetectorEvidence,
 }: {
   left: ExperimentRecord;
   leftMetrics: RoundMetric[];
   right: ExperimentRecord;
   rightMetrics: RoundMetric[];
+  showDetectorEvidence: boolean;
 }) {
   const leftLatest = leftMetrics.at(-1);
   const rightLatest = rightMetrics.at(-1);
@@ -45,7 +48,7 @@ export function CompareSummary({
   const bothTerminal = [left, right].every((experiment) =>
     ["completed", "failed", "stopped"].includes(experiment.status),
   );
-  const items = [
+  const utilityItems = [
     {
       label: bothTerminal ? "Final accuracy" : "Latest complete accuracy",
       left: formatPercent(leftLatest?.test_accuracy),
@@ -62,19 +65,6 @@ export function CompareSummary({
       right: formatNumber(rightLatest?.test_loss),
     },
     {
-      label: "Mean malicious weight mass",
-      left: formatPercent(
-        average(
-          leftMetrics.map((metric) => metric.detector.malicious_weight_mass),
-        ),
-      ),
-      right: formatPercent(
-        average(
-          rightMetrics.map((metric) => metric.detector.malicious_weight_mass),
-        ),
-      ),
-    },
-    {
       label: "Mean round wall time",
       left: formatMilliseconds(
         average(leftMetrics.map((metric) => metric.timing_ms.round_wall)),
@@ -84,7 +74,7 @@ export function CompareSummary({
       ),
     },
     {
-      label: "Approx. model payload",
+      label: "Plain-model payload baseline",
       left: formatBytes(
         sum(
           leftMetrics.map((metric) => metric.approximate_communication_bytes),
@@ -97,6 +87,79 @@ export function CompareSummary({
       ),
     },
   ];
+  const detectorItems = [
+    {
+      label: "Mean malicious weight mass",
+      left: formatPercent(
+        average(
+          leftMetrics.map((metric) => metric.detector?.malicious_weight_mass),
+        ),
+      ),
+      right: formatPercent(
+        average(
+          rightMetrics.map((metric) => metric.detector?.malicious_weight_mass),
+        ),
+      ),
+    },
+  ];
+  const secureAggregationItems = [
+    {
+      label: "Mean SecAgg+ protocol time",
+      left: formatMilliseconds(
+        average(
+          leftMetrics.map((metric) => metric.timing_ms.secaggplus_protocol),
+        ),
+      ),
+      right: formatMilliseconds(
+        average(
+          rightMetrics.map((metric) => metric.timing_ms.secaggplus_protocol),
+        ),
+      ),
+    },
+    {
+      label: "Measured SecAgg+ payload",
+      left: formatBytes(
+        sum(
+          leftMetrics.map(
+            (metric) =>
+              metric.secure_aggregation?.communication
+                .protocol_payload_bytes_total,
+          ),
+        ),
+      ),
+      right: formatBytes(
+        sum(
+          rightMetrics.map(
+            (metric) =>
+              metric.secure_aggregation?.communication
+                .protocol_payload_bytes_total,
+          ),
+        ),
+      ),
+    },
+    {
+      label: "Mean payload overhead",
+      left: formatSignedPercent(
+        average(
+          leftMetrics.map(
+            (metric) =>
+              metric.secure_aggregation?.communication.payload_overhead_ratio,
+          ),
+        ),
+      ),
+      right: formatSignedPercent(
+        average(
+          rightMetrics.map(
+            (metric) =>
+              metric.secure_aggregation?.communication.payload_overhead_ratio,
+          ),
+        ),
+      ),
+    },
+  ];
+  const items = showDetectorEvidence
+    ? [...utilityItems, ...detectorItems]
+    : [...utilityItems, ...secureAggregationItems];
 
   return (
     <>

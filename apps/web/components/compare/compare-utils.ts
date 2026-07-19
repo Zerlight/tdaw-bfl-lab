@@ -4,6 +4,7 @@ import type {
   TimingBreakdown,
 } from "@/lib/types";
 import { currentExperimentConfig } from "@/lib/types";
+import { experimentExecutionMode } from "@/lib/types";
 import { experimentStatusPresentation } from "@/components/shared/experiment-status";
 
 export function average(
@@ -37,12 +38,22 @@ export function formatMilliseconds(value: number | null | undefined): string {
 
 export function formatBytes(value: number | null | undefined): string {
   if (value == null) return "—";
-  if (value < 1_024) return `${value} B`;
-  if (value < 1_048_576) return `${(value / 1_024).toFixed(1)} KiB`;
+  const magnitude = Math.abs(value);
+  if (magnitude < 1_024) return `${value} B`;
+  if (magnitude < 1_048_576) return `${(value / 1_024).toFixed(1)} KiB`;
   return `${(value / 1_048_576).toFixed(1)} MiB`;
 }
 
+export function formatSignedPercent(value: number | null | undefined): string {
+  if (value == null) return "—";
+  const percent = value * 100;
+  return `${percent > 0 ? "+" : ""}${percent.toFixed(1)}%`;
+}
+
 export function runLabel(experiment: ExperimentRecord): string {
+  if (experimentExecutionMode(experiment) === "flower-secaggplus") {
+    return "SecAgg+ · secure sum";
+  }
   const aggregation = currentExperimentConfig(experiment)?.aggregation;
   if (!aggregation) return "Unsupported config";
   return aggregation.method === "tdaw"
@@ -119,4 +130,27 @@ export const timingRows: Array<{
   { key: "rust_aggregation", label: "Rust aggregation", kind: "leaf" },
   { key: "test_evaluation", label: "Test evaluation", kind: "leaf" },
   { key: "round_wall", label: "Round wall", kind: "wall" },
+];
+
+export const aggregateOnlyTimingRows: typeof timingRows = [
+  { key: "aggregation_wall", label: "Aggregation wall", kind: "wall" },
+  { key: "test_evaluation", label: "Test evaluation", kind: "leaf" },
+  { key: "round_wall", label: "Round wall", kind: "wall" },
+  { key: "secaggplus_setup", label: "SecAgg+ setup", kind: "leaf" },
+  {
+    key: "secaggplus_share_keys",
+    label: "SecAgg+ share keys",
+    kind: "leaf",
+  },
+  {
+    key: "secaggplus_collect_masked_vectors",
+    label: "Collect masked vectors",
+    kind: "leaf",
+  },
+  { key: "secaggplus_unmask", label: "SecAgg+ unmask", kind: "leaf" },
+  {
+    key: "secaggplus_protocol",
+    label: "SecAgg+ protocol",
+    kind: "wall",
+  },
 ];

@@ -33,7 +33,9 @@ export function ExperimentsOverview() {
             <Badge variant="outline">
               <FlaskConical aria-hidden="true" /> Workshop cockpit
             </Badge>
-            <Badge variant="secondary">Visible-update research mode</Badge>
+            <Badge variant="secondary">
+              Visible + aggregate-only comparison modes
+            </Badge>
           </div>
           <div className="flex flex-col gap-2">
             <h1 className="max-w-3xl text-balance font-heading font-semibold text-3xl tracking-tight sm:text-4xl">
@@ -55,8 +57,8 @@ export function ExperimentsOverview() {
             <dd className="font-medium">Small MLP</dd>
           </div>
           <div>
-            <dt className="text-muted-foreground text-sm">Core</dt>
-            <dd className="font-medium">Rust TDAW</dd>
+            <dt className="text-muted-foreground text-sm">Comparison</dt>
+            <dd className="font-medium">TDAW / SecAgg+</dd>
           </div>
         </dl>
       </section>

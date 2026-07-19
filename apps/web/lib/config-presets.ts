@@ -27,6 +27,16 @@ type PresetSource = {
   tdaw: TdawPresetConfig;
 };
 
+const SECAGGPLUS_DEFAULTS = {
+  num_shares: 3,
+  reconstruction_threshold: 2,
+  max_weight: 9_000,
+  clipping_range: 8,
+  quantization_range: 2 ** 22,
+  modulus_range: 2 ** 32,
+  timeout_seconds: 120,
+} as const;
+
 const smokeTdaw = {
   scoring: {
     epsilon: 1e-12,
@@ -245,8 +255,15 @@ export function buildExperimentConfig(
             worsening_penalty: values.worseningPenalty,
             recovery_bonus: values.recoveryBonus,
           };
-  const aggregation =
-    values.aggregation === "tdaw"
+  const aggregateOnly = values.mode === "flower-secaggplus";
+  const aggregation = aggregateOnly
+    ? {
+        method: "fedavg" as const,
+        tdaw_variant: null,
+        trim_fraction: source.aggregation.trim_fraction,
+        server_validation: false,
+      }
+    : values.aggregation === "tdaw"
       ? {
           method: values.aggregation,
           tdaw_variant: values.tdawVariant,
@@ -306,6 +323,7 @@ export function buildExperimentConfig(
       ...source.execution,
       mode: values.mode,
     },
+    ...(aggregateOnly ? { secaggplus: SECAGGPLUS_DEFAULTS } : {}),
   });
 }
 

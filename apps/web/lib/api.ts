@@ -448,7 +448,8 @@ export function canStartExperiment(experiment: ExperimentRecord): boolean {
   return (
     experiment.status === "draft" &&
     config !== null &&
-    config.execution.mode !== "flower-secaggplus"
+    (config.execution.mode !== "flower-secaggplus" ||
+      config.secaggplus !== undefined)
   );
 }
 

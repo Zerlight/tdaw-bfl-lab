@@ -28,6 +28,7 @@ import { Switch } from "@/components/ui/switch";
 import type { ExperimentFormValues } from "@/lib/types";
 
 export function QuickCreateSections({
+  aggregateOnly,
   aggregation,
   attack,
   clients,
@@ -41,6 +42,7 @@ export function QuickCreateSections({
   seed,
   tdawVariant,
 }: {
+  aggregateOnly: boolean;
   aggregation: ExperimentFormValues["aggregation"] | undefined;
   attack: ExperimentFormValues["attack"] | undefined;
   clients: number | undefined;
@@ -56,6 +58,10 @@ export function QuickCreateSections({
 }) {
   const activeAggregation = aggregation ?? "tdaw";
   const activePartition = partition ?? "iid";
+  const secAggMinimumFraction = Math.min(
+    1,
+    (Math.floor(200 / Math.max(clients ?? 3, 3)) + 1) / 100,
+  );
 
   return (
     <Accordion defaultValue={["shape"]} multiple>
@@ -81,9 +87,14 @@ export function QuickCreateSections({
               step={1}
             />
             <NumericField
+              description={
+                aggregateOnly
+                  ? "SecAgg+ requires at least three logical clients."
+                  : undefined
+              }
               errors={errors}
               label="Logical clients"
-              min={2}
+              min={aggregateOnly ? 3 : 2}
               name="clients"
               register={register}
               step={1}
@@ -97,11 +108,15 @@ export function QuickCreateSections({
               step={1}
             />
             <NumericField
-              description="Share selected per round"
+              description={
+                aggregateOnly
+                  ? "Share selected per round; SecAgg+ requires at least three."
+                  : "Share selected per round"
+              }
               errors={errors}
               label="Client fraction"
               max={1}
-              min={0.01}
+              min={aggregateOnly ? secAggMinimumFraction : 0.01}
               name="clientFraction"
               register={register}
               step={0.01}
@@ -185,11 +200,13 @@ export function QuickCreateSections({
         <AccordionTrigger>
           <SectionTrigger
             detail={
-              activeAggregation === "tdaw"
-                ? `${humanize(tdawVariant ?? "full")} · ρ ${rho ?? 0}`
-                : `${humanize(activeAggregation)} baseline`
+              aggregateOnly
+                ? "FedAvg secure sum · aggregate-only evidence"
+                : activeAggregation === "tdaw"
+                  ? `${humanize(tdawVariant ?? "full")} · ρ ${rho ?? 0}`
+                  : `${humanize(activeAggregation)} baseline`
             }
-            title="Aggregation & TDAW"
+            title="Aggregation & observability"
           />
         </AccordionTrigger>
         <AccordionPanel>
@@ -199,17 +216,18 @@ export function QuickCreateSections({
             </FieldsetLegend>
             <SelectField
               control={control}
+              disabled={aggregateOnly}
               name="aggregation"
               options={AGGREGATION_OPTIONS}
             />
             <SelectField
               control={control}
-              disabled={activeAggregation !== "tdaw"}
+              disabled={aggregateOnly || activeAggregation !== "tdaw"}
               name="tdawVariant"
               options={TDAW_VARIANT_OPTIONS}
             />
             <NumericField
-              disabled={activeAggregation !== "tdaw"}
+              disabled={aggregateOnly || activeAggregation !== "tdaw"}
               errors={errors}
               label="History rho"
               max={1}
@@ -219,7 +237,7 @@ export function QuickCreateSections({
               step={0.05}
             />
             <NumericField
-              disabled={activeAggregation !== "tdaw"}
+              disabled={aggregateOnly || activeAggregation !== "tdaw"}
               errors={errors}
               label="Worsening penalty"
               min={0}
@@ -228,7 +246,7 @@ export function QuickCreateSections({
               step={0.05}
             />
             <NumericField
-              disabled={activeAggregation !== "tdaw"}
+              disabled={aggregateOnly || activeAggregation !== "tdaw"}
               errors={errors}
               label="Recovery bonus"
               min={0}
@@ -240,17 +258,23 @@ export function QuickCreateSections({
               control={control}
               name="serverValidation"
               render={({ field }) => (
-                <Field className="sm:col-span-2 lg:col-span-3 lg:flex-row lg:items-center lg:justify-between">
+                <Field
+                  className="sm:col-span-2 lg:col-span-3 lg:flex-row lg:items-center lg:justify-between"
+                  disabled={aggregateOnly}
+                >
                   <div className="flex flex-col gap-1">
                     <FieldLabel htmlFor="server-validation">
                       Server validation evidence
                     </FieldLabel>
                     <FieldDescription>
-                      Evaluate candidate updates on the calibration set.
+                      {aggregateOnly
+                        ? "Unavailable because the server cannot inspect candidate updates."
+                        : "Evaluate candidate updates on the calibration set."}
                     </FieldDescription>
                   </div>
                   <Switch
                     checked={field.value}
+                    disabled={aggregateOnly}
                     id="server-validation"
                     onCheckedChange={field.onChange}
                   />

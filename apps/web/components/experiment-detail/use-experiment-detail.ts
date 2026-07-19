@@ -26,6 +26,7 @@ import type {
   RoundMetric,
   SampleCatalog,
 } from "@/lib/types";
+import { experimentExecutionMode } from "@/lib/types";
 import { selectPreferredClient } from "./client-evidence";
 import { errorMessage } from "./formatters";
 
@@ -60,8 +61,17 @@ export function useExperimentDetail(experimentId: string) {
     refreshInterval: (latest) =>
       latest?.status === "queued" || latest?.status === "running" ? 1_000 : 0,
   });
+  const experimentMatchesRequest = experiment?.id === experimentId;
   const active =
-    experiment?.status === "queued" || experiment?.status === "running";
+    experimentMatchesRequest &&
+    (experiment?.status === "queued" || experiment?.status === "running");
+  const executionMode =
+    experiment && experimentMatchesRequest
+      ? experimentExecutionMode(experiment)
+      : null;
+  const aggregateOnly = executionMode === "flower-secaggplus";
+  const hasClientObservability =
+    executionMode === "local-research" || executionMode === "flower-visible";
 
   const {
     data: metrics,
@@ -72,6 +82,7 @@ export function useExperimentDetail(experimentId: string) {
     fetchRoundMetrics,
     {
       ...swrRetryOptions,
+      keepPreviousData: false,
       refreshInterval: active ? 2_000 : 0,
     },
   );
@@ -84,7 +95,7 @@ export function useExperimentDetail(experimentId: string) {
     error: clientsError,
     mutate: mutateClients,
   } = useSWR<ClientDecision[]>(
-    activeRound > 0
+    hasClientObservability && activeRound > 0
       ? experimentClientsUrl(experimentId, { round: activeRound })
       : null,
     fetchClientDecisions,
@@ -100,11 +111,12 @@ export function useExperimentDetail(experimentId: string) {
     error: samplesError,
     mutate: mutateSamples,
   } = useSWR<SampleCatalog>(
-    experimentSamplesUrl(experimentId),
+    hasClientObservability ? experimentSamplesUrl(experimentId) : null,
     fetchSampleCatalog,
     {
       ...swrRetryOptions,
       errorRetryCount: 1,
+      keepPreviousData: false,
       refreshInterval: active ? 5_000 : 0,
     },
   );
@@ -118,6 +130,7 @@ export function useExperimentDetail(experimentId: string) {
     fetchArtifactMetadata,
     {
       ...swrRetryOptions,
+      keepPreviousData: false,
       refreshInterval: active ? 3_000 : 0,
     },
   );
@@ -132,8 +145,8 @@ export function useExperimentDetail(experimentId: string) {
   const disconnected =
     experimentError ??
     metricsError ??
-    clientsError ??
-    sampleDisconnected ??
+    (hasClientObservability ? clientsError : null) ??
+    (hasClientObservability ? sampleDisconnected : null) ??
     artifactsError;
 
   const revalidateSamples = useCallback(async () => {
@@ -151,11 +164,12 @@ export function useExperimentDetail(experimentId: string) {
       Promise.all([
         mutateExperiment(),
         mutateMetrics(),
-        mutateClients(),
-        revalidateSamples(),
+        ...(hasClientObservability ? [mutateClients()] : []),
+        ...(hasClientObservability ? [revalidateSamples()] : []),
         mutateArtifacts(),
       ]),
     [
+      hasClientObservability,
       mutateArtifacts,
       mutateClients,
       mutateExperiment,
@@ -231,6 +245,7 @@ export function useExperimentDetail(experimentId: string) {
     action,
     actionError,
     activeRound,
+    aggregateOnly,
     artifacts,
     artifactsError,
     chooseRound,
@@ -238,7 +253,7 @@ export function useExperimentDetail(experimentId: string) {
     clientsError,
     disconnected,
     effectiveClientId,
-    experiment,
+    experiment: experimentMatchesRequest ? experiment : undefined,
     experimentError,
     latestRound,
     metrics,

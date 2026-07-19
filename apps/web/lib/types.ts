@@ -51,6 +51,7 @@ export const aggregationBackendSchema = z.enum([
   "numpy",
   "rust_bridge",
   "numpy_fallback",
+  "flower_secaggplus",
 ]);
 
 export type AggregationBackend = z.infer<typeof aggregationBackendSchema>;
@@ -179,6 +180,54 @@ const executionConfigSchema = z
   })
   .strict();
 
+const secAggShareSettingSchema = z.union([
+  z.number().int().min(3),
+  z.number().positive().max(1),
+]);
+const secAggThresholdSettingSchema = z.union([
+  z.number().int().min(2),
+  z.number().positive().max(1),
+]);
+
+export const secAggPlusConfigSchema = z
+  .object({
+    num_shares: secAggShareSettingSchema,
+    reconstruction_threshold: secAggThresholdSettingSchema,
+    max_weight: z.number().positive(),
+    clipping_range: z.number().positive(),
+    quantization_range: z.number().int().positive(),
+    modulus_range: z.number().int().positive(),
+    timeout_seconds: z.number().positive(),
+  })
+  .strict()
+  .superRefine((config, context) => {
+    if (
+      config.num_shares > 1 &&
+      config.reconstruction_threshold > 1 &&
+      config.reconstruction_threshold >= config.num_shares
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "reconstruction threshold must be less than num_shares",
+        path: ["reconstruction_threshold"],
+      });
+    }
+    if (
+      config.modulus_range <= config.quantization_range ||
+      config.modulus_range > 2 ** 32 ||
+      !Number.isInteger(Math.log2(config.modulus_range))
+    ) {
+      context.addIssue({
+        code: "custom",
+        message:
+          "modulus_range must be a power of two above quantization_range and at most 2^32",
+        path: ["modulus_range"],
+      });
+    }
+  });
+
+export type SecAggPlusConfig = z.infer<typeof secAggPlusConfigSchema>;
+
 export const experimentConfigSchema = z
   .object({
     run: runConfigSchema,
@@ -188,6 +237,7 @@ export const experimentConfigSchema = z
     aggregation: aggregationConfigSchema,
     attack: attackConfigSchema,
     execution: executionConfigSchema,
+    secaggplus: secAggPlusConfigSchema.optional(),
   })
   .strict();
 
@@ -224,6 +274,29 @@ export function currentExperimentConfig(
 ): ExperimentConfig | null {
   const parsed = experimentConfigSchema.safeParse(experiment.config);
   return parsed.success ? parsed.data : null;
+}
+
+const executionModeMetadataSchema = z
+  .object({
+    execution: z
+      .object({
+        mode: executionModeSchema,
+      })
+      .passthrough(),
+  })
+  .passthrough();
+
+export function experimentExecutionMode(
+  experiment: ExperimentRecord,
+): ExecutionMode | null {
+  const parsed = executionModeMetadataSchema.safeParse(experiment.config);
+  return parsed.success ? parsed.data.execution.mode : null;
+}
+
+export function isAggregateOnlyExperiment(
+  experiment: ExperimentRecord,
+): boolean {
+  return experimentExecutionMode(experiment) === "flower-secaggplus";
 }
 
 export const componentScoresSchema = z
@@ -279,13 +352,13 @@ export type DetectorMetrics = z.infer<typeof detectorMetricsSchema>;
 
 export const timingBreakdownSchema = z
   .object({
-    model_training: z.number().nonnegative(),
-    attack_injection: z.number().nonnegative(),
-    server_validation: z.number().nonnegative(),
+    model_training: z.number().nonnegative().optional(),
+    attack_injection: z.number().nonnegative().optional(),
+    server_validation: z.number().nonnegative().optional(),
     aggregation_wall: z.number().nonnegative(),
     test_evaluation: z.number().nonnegative(),
     round_wall: z.number().nonnegative(),
-    python_array_conversion: z.number().nonnegative(),
+    python_array_conversion: z.number().nonnegative().optional(),
     python_input_json_serialization: z.number().nonnegative().optional(),
     python_output_json_deserialization: z.number().nonnegative().optional(),
     bridge_call_wall: z.number().nonnegative().optional(),
@@ -299,10 +372,56 @@ export const timingBreakdownSchema = z
     rust_output_json_serialization: z.number().nonnegative().optional(),
     baseline_aggregation: z.number().nonnegative().optional(),
     baseline_total_wall: z.number().nonnegative().optional(),
+    secaggplus_setup: z.number().nonnegative().optional(),
+    secaggplus_share_keys: z.number().nonnegative().optional(),
+    secaggplus_collect_masked_vectors: z.number().nonnegative().optional(),
+    secaggplus_unmask: z.number().nonnegative().optional(),
+    secaggplus_protocol: z.number().nonnegative().optional(),
   })
   .strict();
 
 export type TimingBreakdown = z.infer<typeof timingBreakdownSchema>;
+
+export const secureAggregationCommunicationSchema = z
+  .object({
+    measurement: z.literal("flower_record_count_bytes"),
+    transport_framing_included: z.literal(false),
+    baseline_model_payload_bytes: z.number().int().nonnegative(),
+    protocol_payload_bytes_sent: z.number().int().nonnegative(),
+    protocol_payload_bytes_received: z.number().int().nonnegative(),
+    protocol_payload_bytes_total: z.number().int().nonnegative(),
+    payload_overhead_bytes: z.number().int(),
+    payload_overhead_ratio: z.number(),
+  })
+  .strict();
+
+export type SecureAggregationCommunication = z.infer<
+  typeof secureAggregationCommunicationSchema
+>;
+
+export const secureAggregationMetricSchema = z
+  .object({
+    protocol: z.literal("SecAgg+"),
+    workflow: z.literal("SecAggPlusWorkflow"),
+    num_shares: z.number().int().min(2),
+    threshold: z.number().int().min(2),
+    sampled_client_count: z.number().int().min(2),
+    contributing_client_count: z.number().int().min(2),
+    dropout_count: z.number().int().nonnegative(),
+    communication: secureAggregationCommunicationSchema,
+  })
+  .strict();
+
+export type SecureAggregationMetric = z.infer<
+  typeof secureAggregationMetricSchema
+>;
+
+export const observabilitySchema = z.enum([
+  "individual_updates",
+  "aggregate_only",
+]);
+
+export type Observability = z.infer<typeof observabilitySchema>;
 
 export const roundMetricSchema = z
   .object({
@@ -312,12 +431,75 @@ export const roundMetricSchema = z
     aggregation_method: aggregationMethodSchema,
     aggregation_variant: tdawVariantSchema.nullable(),
     aggregation_backend: aggregationBackendSchema,
-    detector: detectorMetricsSchema,
-    oracle_honest_mean_distance: nullableNonnegativeNumber,
+    observability: observabilitySchema.optional(),
+    detector: detectorMetricsSchema.optional(),
+    oracle_honest_mean_distance: nullableNonnegativeNumber.optional(),
     timing_ms: timingBreakdownSchema,
     approximate_communication_bytes: z.number().int().nonnegative(),
+    secure_aggregation: secureAggregationMetricSchema.optional(),
   })
-  .passthrough();
+  .passthrough()
+  .superRefine((metric, context) => {
+    if (metric.aggregation_backend === "flower_secaggplus") {
+      if (metric.aggregation_method !== "fedavg") {
+        context.addIssue({
+          code: "custom",
+          message: "SecAgg+ metrics must use FedAvg",
+          path: ["aggregation_method"],
+        });
+      }
+      if (metric.aggregation_variant !== null) {
+        context.addIssue({
+          code: "custom",
+          message: "SecAgg+ metrics cannot expose a TDAW variant",
+          path: ["aggregation_variant"],
+        });
+      }
+      if (metric.observability !== "aggregate_only") {
+        context.addIssue({
+          code: "custom",
+          message: "SecAgg+ metrics must be aggregate-only",
+          path: ["observability"],
+        });
+      }
+      if (metric.secure_aggregation === undefined) {
+        context.addIssue({
+          code: "custom",
+          message: "SecAgg+ metrics must include secure aggregation metadata",
+          path: ["secure_aggregation"],
+        });
+      }
+      if (metric.detector !== undefined) {
+        context.addIssue({
+          code: "custom",
+          message: "SecAgg+ metrics cannot expose detector evidence",
+          path: ["detector"],
+        });
+      }
+      if (metric.oracle_honest_mean_distance !== undefined) {
+        context.addIssue({
+          code: "custom",
+          message: "SecAgg+ metrics cannot expose oracle evidence",
+          path: ["oracle_honest_mean_distance"],
+        });
+      }
+      for (const timingField of [
+        "secaggplus_setup",
+        "secaggplus_share_keys",
+        "secaggplus_collect_masked_vectors",
+        "secaggplus_unmask",
+        "secaggplus_protocol",
+      ] as const) {
+        if (metric.timing_ms[timingField] === undefined) {
+          context.addIssue({
+            code: "custom",
+            message: `SecAgg+ metrics must include ${timingField} timing`,
+            path: ["timing_ms", timingField],
+          });
+        }
+      }
+    }
+  });
 
 export type RoundMetric = z.infer<typeof roundMetricSchema>;
 
@@ -483,6 +665,23 @@ export const experimentFormValuesSchema = z
   })
   .strict()
   .superRefine((values, context) => {
+    if (values.mode === "flower-secaggplus") {
+      const selectedClients = Math.max(
+        2,
+        Math.min(
+          values.clients,
+          Math.ceil(values.clientFraction * values.clients),
+        ),
+      );
+      if (selectedClients < 3) {
+        context.addIssue({
+          code: "custom",
+          message: "SecAgg+ requires at least three selected clients per round",
+          path: [values.clients < 3 ? "clients" : "clientFraction"],
+        });
+      }
+    }
+
     if (
       values.aggregation === "tdaw" &&
       values.tdawVariant === "temporal_ema" &&

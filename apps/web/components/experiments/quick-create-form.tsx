@@ -7,7 +7,7 @@ import {
   Save,
   TriangleAlert,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import useSWRMutation from "swr/mutation";
 
@@ -65,13 +65,14 @@ export function QuickCreateForm({
     handleSubmit,
     register,
     reset,
+    setValue,
   } = useForm<ExperimentFormValues>({
     defaultValues: DEFAULT_EXPERIMENT_FORM_VALUES,
     mode: "onBlur",
   });
   const values = useWatch({ control });
   const aggregation = values.aggregation ?? "tdaw";
-  const secAggStartUnavailable = values.mode === "flower-secaggplus";
+  const aggregateOnly = values.mode === "flower-secaggplus";
   const [busyIntent, setBusyIntent] = useState<SubmitIntent | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
@@ -83,6 +84,12 @@ export function QuickCreateForm({
     [experimentsUrl(), "start-created"],
     (_key, { arg }: { arg: string }) => startExperiment(arg),
   );
+
+  useEffect(() => {
+    if (!aggregateOnly) return;
+    setValue("aggregation", "fedavg");
+    setValue("serverValidation", false);
+  }, [aggregateOnly, setValue]);
 
   const submit = async (
     formValues: ExperimentFormValues,
@@ -155,7 +162,11 @@ export function QuickCreateForm({
           />
           <ProtocolDatum
             label="Defense / threat"
-            value={`${humanize(aggregation)} · ${humanize(values.attack ?? "none")}`}
+            value={
+              aggregateOnly
+                ? `Secure sum · ${humanize(values.attack ?? "none")}`
+                : `${humanize(aggregation)} · ${humanize(values.attack ?? "none")}`
+            }
           />
         </dl>
         <Separator />
@@ -253,6 +264,7 @@ export function QuickCreateForm({
         </Fieldset>
 
         <QuickCreateSections
+          aggregateOnly={aggregateOnly}
           aggregation={values.aggregation}
           attack={values.attack}
           clients={values.clients}
@@ -271,8 +283,8 @@ export function QuickCreateForm({
 
       <CardFooter className="flex-col items-stretch gap-3 sm:flex-row sm:justify-between">
         <CardDescription className="max-w-xl">
-          {secAggStartUnavailable
-            ? "SecAgg+ is a Phase 7 planning mode. Save this configuration as a draft; the control API cannot start it yet."
+          {aggregateOnly
+            ? "SecAgg+ securely reveals one aggregate. FedAvg is fixed for this comparison; server validation, TDAW, fingerprints, trust, and client weights are unavailable."
             : "Creating a draft only stores the validated configuration. Starting allocates a unique artifact path and enters the selected runtime."}
         </CardDescription>
         <div className="flex flex-col-reverse gap-2 sm:flex-row">
@@ -286,7 +298,7 @@ export function QuickCreateForm({
             Create draft
           </Button>
           <Button
-            disabled={busyIntent !== null || secAggStartUnavailable}
+            disabled={busyIntent !== null}
             loading={busyIntent === "start"}
             onClick={runSubmit("start")}
             type="button"

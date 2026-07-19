@@ -20,9 +20,11 @@ import type { RoundMetric } from "@/lib/types";
 export function CompareAnalysis({
   leftMetrics,
   rightMetrics,
+  showDetectorEvidence,
 }: {
   leftMetrics: RoundMetric[];
   rightMetrics: RoundMetric[];
+  showDetectorEvidence: boolean;
 }) {
   if (leftMetrics.length === 0 && rightMetrics.length === 0) {
     return (
@@ -51,12 +53,12 @@ export function CompareAnalysis({
   const maliciousWeight = comparisonSeries(
     leftMetrics,
     rightMetrics,
-    (metric) => metric.detector.malicious_weight_mass,
+    (metric) => metric.detector?.malicious_weight_mass ?? null,
   );
   const fpr = comparisonSeries(
     leftMetrics,
     rightMetrics,
-    (metric) => metric.detector.fpr,
+    (metric) => metric.detector?.fpr ?? null,
   );
   const accuracyOption: EChartsOption = {
     animation: false,
@@ -188,20 +190,22 @@ export function CompareAnalysis({
           />
         </CardContent>
       </Card>
-      <Card className="min-w-0">
-        <CardHeader>
-          <CardTitle render={<h2 />}>Detector evidence</CardTitle>
-          <CardDescription>
-            Unavailable weight-based values remain gaps, never zeros.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <ComparisonChart
-            label="Detector false-positive rate and malicious weight mass by round"
-            option={detectorOption}
-          />
-        </CardContent>
-      </Card>
+      {showDetectorEvidence ? (
+        <Card className="min-w-0">
+          <CardHeader>
+            <CardTitle render={<h2 />}>Detector evidence</CardTitle>
+            <CardDescription>
+              Unavailable weight-based values remain gaps, never zeros.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ComparisonChart
+              label="Detector false-positive rate and malicious weight mass by round"
+              option={detectorOption}
+            />
+          </CardContent>
+        </Card>
+      ) : null}
     </div>
   );
 }

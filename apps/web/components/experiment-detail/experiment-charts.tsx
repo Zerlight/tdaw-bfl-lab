@@ -1,11 +1,7 @@
 "use client";
 
-import dynamic from "next/dynamic";
-import type { ComponentProps } from "react";
-
 import {
   Card,
-  CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
@@ -18,62 +14,29 @@ import {
 } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCossChartTheme } from "@/components/shared/use-coss-chart-theme";
-import { errorMessage, formatPercent, formatScalar } from "./formatters";
+import {
+  metricChartGrid,
+  MetricChartCard,
+  metricRoundAxis,
+} from "./metric-chart-card";
+import { SecureAggregationCharts } from "./secure-aggregation-charts";
+import {
+  errorMessage,
+  formatBytes,
+  formatMilliseconds,
+  formatPercent,
+  formatScalar,
+  formatSignedPercent,
+} from "./formatters";
 import type { RoundMetric, TimingBreakdown } from "@/lib/types";
 
-const ReactECharts = dynamic(() => import("echarts-for-react"), { ssr: false });
-
-const chartGrid = {
-  bottom: 54,
-  containLabel: true,
-  left: 18,
-  right: 24,
-  top: 50,
-};
-
-function roundAxis(metrics: RoundMetric[], border: string) {
-  return {
-    axisLine: { lineStyle: { color: border } },
-    axisTick: { alignWithLabel: true },
-    data: metrics.map((metric) => metric.round),
-    name: "Round",
-    nameGap: 28,
-    type: "category" as const,
-  };
-}
-
-function ChartCard({
-  ariaLabel,
-  description,
-  option,
-  title,
+export function MetricCards({
+  aggregateOnly,
+  metrics,
 }: {
-  ariaLabel: string;
-  description: string;
-  option: ComponentProps<typeof ReactECharts>["option"];
-  title: string;
+  aggregateOnly: boolean;
+  metrics: RoundMetric[];
 }) {
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle render={<h2 />}>{title}</CardTitle>
-        <CardDescription>{description}</CardDescription>
-      </CardHeader>
-      <CardContent>
-        <div aria-label={ariaLabel} role="group">
-          <ReactECharts
-            lazyUpdate
-            notMerge
-            option={option}
-            style={{ height: 330 }}
-          />
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
-export function MetricCards({ metrics }: { metrics: RoundMetric[] }) {
   const latest = metrics.at(-1);
   let bestAccuracy: number | undefined;
   for (const metric of metrics) {
@@ -82,22 +45,69 @@ export function MetricCards({ metrics }: { metrics: RoundMetric[] }) {
     }
   }
 
-  const values = [
+  const utilityValues = [
     { label: "Latest accuracy", value: formatPercent(latest?.test_accuracy) },
     { label: "Best accuracy", value: formatPercent(bestAccuracy) },
     { label: "Latest test loss", value: formatScalar(latest?.test_loss) },
+  ];
+  const observableValues = [
     {
       label: "Malicious weight mass",
-      value: formatPercent(latest?.detector.malicious_weight_mass),
+      value: formatPercent(latest?.detector?.malicious_weight_mass),
     },
     {
       label: "Accepted clients",
-      value: latest ? latest.detector.accepted_count.toLocaleString("en") : "—",
+      value: latest?.detector
+        ? latest.detector.accepted_count.toLocaleString("en")
+        : "—",
     },
   ];
+  const secureAggregation = latest?.secure_aggregation;
+  const aggregateOnlyValues = secureAggregation
+    ? [
+        {
+          label: "SecAgg+ protocol time",
+          value: formatMilliseconds(latest.timing_ms.secaggplus_protocol),
+        },
+        {
+          label: "Measured protocol payload",
+          value: formatBytes(
+            secureAggregation.communication.protocol_payload_bytes_total,
+          ),
+        },
+        {
+          label: "Payload overhead",
+          value: formatSignedPercent(
+            secureAggregation.communication.payload_overhead_ratio,
+          ),
+        },
+        {
+          label: "Contributing clients",
+          value: `${secureAggregation.contributing_client_count}/${secureAggregation.sampled_client_count}`,
+        },
+        {
+          label: "Protocol dropouts",
+          value: secureAggregation.dropout_count.toLocaleString("en"),
+        },
+        {
+          label: "Shares / threshold",
+          value: `${secureAggregation.num_shares}/${secureAggregation.threshold}`,
+        },
+      ]
+    : [
+        {
+          label: "Protocol measurements",
+          value: latest ? "Unavailable in historical record" : "—",
+        },
+      ];
+  const values = aggregateOnly
+    ? [...utilityValues, ...aggregateOnlyValues]
+    : [...utilityValues, ...observableValues];
 
   return (
-    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+    <div
+      className={`grid gap-4 sm:grid-cols-2 ${aggregateOnly ? "xl:grid-cols-4" : "xl:grid-cols-5"}`}
+    >
       {values.map(({ label, value }) => (
         <Card key={label}>
           <CardHeader>
@@ -111,9 +121,11 @@ export function MetricCards({ metrics }: { metrics: RoundMetric[] }) {
 }
 
 export function ExperimentCharts({
+  aggregateOnly,
   error,
   metrics,
 }: {
+  aggregateOnly: boolean;
   error?: unknown;
   metrics: RoundMetric[] | undefined;
 }) {
@@ -178,7 +190,7 @@ export function ExperimentCharts({
     animation: false,
     aria: { enabled: true },
     color: [teal, cyan],
-    grid: chartGrid,
+    grid: metricChartGrid,
     legend: { data: ["Accuracy", "Test loss"], top: 4 },
     series: [
       {
@@ -204,7 +216,7 @@ export function ExperimentCharts({
     ],
     tooltip: { trigger: "axis" },
     textStyle: { color: theme.text },
-    xAxis: roundAxis(metrics, theme.border),
+    xAxis: metricRoundAxis(metrics, theme.border),
     yAxis: [
       {
         axisLine,
@@ -228,12 +240,12 @@ export function ExperimentCharts({
     animation: false,
     aria: { enabled: true },
     color: [theme.destructive, teal],
-    grid: chartGrid,
+    grid: metricChartGrid,
     legend: { data: ["Malicious weight", "Accepted clients"], top: 4 },
     series: [
       {
         data: metrics.map((metric) => {
-          const value = metric.detector.malicious_weight_mass;
+          const value = metric.detector?.malicious_weight_mass;
           return value == null ? null : Number((value * 100).toFixed(3));
         }),
         name: "Malicious weight",
@@ -243,7 +255,7 @@ export function ExperimentCharts({
       },
       {
         barMaxWidth: 22,
-        data: metrics.map((metric) => metric.detector.accepted_count),
+        data: metrics.map((metric) => metric.detector?.accepted_count ?? null),
         name: "Accepted clients",
         type: "bar",
         yAxisIndex: 1,
@@ -251,7 +263,7 @@ export function ExperimentCharts({
     ],
     tooltip: { trigger: "axis" },
     textStyle: { color: theme.text },
-    xAxis: roundAxis(metrics, theme.border),
+    xAxis: metricRoundAxis(metrics, theme.border),
     yAxis: [
       {
         axisLine,
@@ -327,7 +339,7 @@ export function ExperimentCharts({
     animation: false,
     aria: { enabled: true },
     color: workflowMeasurements.map((measurement) => measurement.color),
-    grid: chartGrid,
+    grid: metricChartGrid,
     legend: {
       data: workflowMeasurements.map((measurement) => measurement.name),
       top: 4,
@@ -335,9 +347,10 @@ export function ExperimentCharts({
     },
     series: workflowMeasurements.map((measurement) => ({
       barMaxWidth: 24,
-      data: metrics.map((metric) =>
-        Number(metric.timing_ms[measurement.key].toFixed(3)),
-      ),
+      data: metrics.map((metric) => {
+        const value = metric.timing_ms[measurement.key];
+        return value === undefined ? null : Number(value.toFixed(3));
+      }),
       emphasis: { focus: "series" },
       name: measurement.name,
       showSymbol: false,
@@ -345,7 +358,7 @@ export function ExperimentCharts({
     })),
     tooltip: { trigger: "axis" },
     textStyle: { color: theme.text },
-    xAxis: roundAxis(metrics, theme.border),
+    xAxis: metricRoundAxis(metrics, theme.border),
     yAxis: {
       axisLine,
       min: 0,
@@ -410,7 +423,7 @@ export function ExperimentCharts({
     animation: false,
     aria: { enabled: true },
     color: [teal, orange, cyan, theme.destructive, amber],
-    grid: chartGrid,
+    grid: metricChartGrid,
     legend: {
       data: bridgeMeasurements.map((measurement) => measurement.name),
       top: 4,
@@ -429,7 +442,7 @@ export function ExperimentCharts({
     })),
     tooltip: { trigger: "axis" },
     textStyle: { color: theme.text },
-    xAxis: roundAxis(metrics, theme.border),
+    xAxis: metricRoundAxis(metrics, theme.border),
     yAxis: {
       axisLine,
       min: 0,
@@ -441,30 +454,36 @@ export function ExperimentCharts({
 
   return (
     <div className="grid gap-4 lg:grid-cols-2">
-      <ChartCard
+      <MetricChartCard
         ariaLabel="Accuracy percentage and test loss by training round"
         description="Test-set utility, with separate axes for percentage accuracy and loss."
         option={accuracyLossOption}
         title="Accuracy and loss"
       />
-      <ChartCard
-        ariaLabel="Malicious weight mass percentage and accepted client count by round"
-        description="Research-only attack labels are used to calculate weight mass, never as detector input."
-        option={robustnessOption}
-        title="Robustness"
-      />
-      <ChartCard
-        ariaLabel="Independent workflow timing measurements in milliseconds by round"
-        description="Grouped measurements are compared independently. Wall lines overlap leaf phases and must not be added to the bars."
-        option={timingOption}
-        title="Workflow timing"
-      />
-      <ChartCard
-        ariaLabel="Python conversion, Rust algorithm, and bridge wall timing in milliseconds by round"
-        description="Conversion and algorithm leaves remain separate. Wall lines contain their leaf work and are never stacked."
-        option={bridgeOption}
-        title="Bridge and algorithm timing"
-      />
+      {aggregateOnly ? (
+        <SecureAggregationCharts metrics={metrics} theme={theme} />
+      ) : (
+        <>
+          <MetricChartCard
+            ariaLabel="Malicious weight mass percentage and accepted client count by round"
+            description="Research-only attack labels are used to calculate weight mass, never as detector input."
+            option={robustnessOption}
+            title="Robustness"
+          />
+          <MetricChartCard
+            ariaLabel="Independent workflow timing measurements in milliseconds by round"
+            description="Grouped measurements are compared independently. Wall lines overlap leaf phases and must not be added to the bars."
+            option={timingOption}
+            title="Workflow timing"
+          />
+          <MetricChartCard
+            ariaLabel="Python conversion, Rust algorithm, and bridge wall timing in milliseconds by round"
+            description="Conversion and algorithm leaves remain separate. Wall lines contain their leaf work and are never stacked."
+            option={bridgeOption}
+            title="Bridge and algorithm timing"
+          />
+        </>
+      )}
     </div>
   );
 }

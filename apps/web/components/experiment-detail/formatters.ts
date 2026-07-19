@@ -26,12 +26,21 @@ export function formatMilliseconds(value: number | null | undefined): string {
 }
 
 export function formatBytes(value: number): string {
-  if (value < 1_000) return `${value} B`;
-  if (value < 1_000_000) return `${byteFormatter.format(value / 1_000)} kB`;
-  if (value < 1_000_000_000) {
+  const magnitude = Math.abs(value);
+  if (magnitude < 1_000) return `${value} B`;
+  if (magnitude < 1_000_000) {
+    return `${byteFormatter.format(value / 1_000)} kB`;
+  }
+  if (magnitude < 1_000_000_000) {
     return `${byteFormatter.format(value / 1_000_000)} MB`;
   }
   return `${byteFormatter.format(value / 1_000_000_000)} GB`;
+}
+
+export function formatSignedPercent(value: number | null | undefined): string {
+  if (value == null) return "—";
+  const percent = value * 100;
+  return `${percent > 0 ? "+" : ""}${percent.toFixed(1)}%`;
 }
 
 export function formatDateTime(value: string): string {

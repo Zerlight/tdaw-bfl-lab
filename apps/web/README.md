@@ -11,8 +11,14 @@ comparing workshop experiments through the Rust control API.
 - Zod-validates every API payload before rendering it.
 - Creates contract-valid draft experiments, starts/stops eligible runs, and
   revalidates lifecycle state after successful or failed mutations.
+- Starts Flower SecAgg+ runs with the official-example-aligned protocol profile,
+  fixes that mode to FedAvg without server validation, and never requests or
+  renders per-client evidence for aggregate-only runs.
 - Shows live detail charts, round-scoped client evidence, optional curated MNIST
-  samples, safe artifact metadata, and an aligned two-run comparison.
+  samples, safe artifact metadata, and an aligned two-run comparison. SecAgg+
+  views expose only model utility, aggregate counts, protocol timings, and
+  measured Flower record-byte overhead; older records never receive inferred
+  protocol values.
 - Uses TanStack Table only for the per-client evidence table and Apache ECharts
   for plots.
 - Keeps wide evidence tables locally scrollable so list, detail, and comparison
