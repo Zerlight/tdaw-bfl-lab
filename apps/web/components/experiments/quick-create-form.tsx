@@ -1,0 +1,316 @@
+"use client";
+
+import {
+  CircleCheck,
+  FlaskConical,
+  Play,
+  Save,
+  TriangleAlert,
+} from "lucide-react";
+import { useState } from "react";
+import { Controller, useForm, useWatch } from "react-hook-form";
+import useSWRMutation from "swr/mutation";
+
+import {
+  humanize,
+  MODE_OPTIONS,
+  SelectField,
+} from "@/components/experiments/quick-create-fields";
+import { QuickCreateSections } from "@/components/experiments/quick-create-sections";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardPanel,
+  CardTitle,
+} from "@/components/ui/card";
+import {
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldLabel,
+} from "@/components/ui/field";
+import { Fieldset, FieldsetLegend } from "@/components/ui/fieldset";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectGroup,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Separator } from "@/components/ui/separator";
+import { createExperiment, experimentsUrl, startExperiment } from "@/lib/api";
+import {
+  CONFIG_PRESET_OPTIONS,
+  DEFAULT_EXPERIMENT_FORM_VALUES,
+  formValuesForPreset,
+} from "@/lib/config-presets";
+import type { ExperimentFormValues } from "@/lib/types";
+
+type SubmitIntent = "draft" | "start";
+
+export function QuickCreateForm({
+  onSettled,
+}: {
+  onSettled: () => Promise<unknown>;
+}) {
+  const {
+    control,
+    formState: { errors },
+    handleSubmit,
+    register,
+    reset,
+  } = useForm<ExperimentFormValues>({
+    defaultValues: DEFAULT_EXPERIMENT_FORM_VALUES,
+    mode: "onBlur",
+  });
+  const values = useWatch({ control });
+  const aggregation = values.aggregation ?? "tdaw";
+  const secAggStartUnavailable = values.mode === "flower-secaggplus";
+  const [busyIntent, setBusyIntent] = useState<SubmitIntent | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+  const { trigger: triggerCreate } = useSWRMutation(
+    [experimentsUrl(), "create"],
+    (_key, { arg }: { arg: ExperimentFormValues }) => createExperiment(arg),
+  );
+  const { trigger: triggerStart } = useSWRMutation(
+    [experimentsUrl(), "start-created"],
+    (_key, { arg }: { arg: string }) => startExperiment(arg),
+  );
+
+  const submit = async (
+    formValues: ExperimentFormValues,
+    intent: SubmitIntent,
+  ) => {
+    setBusyIntent(intent);
+    setActionError(null);
+    setActionSuccess(null);
+
+    try {
+      const created = await triggerCreate(formValues);
+      if (intent === "start") {
+        try {
+          await triggerStart(created.id);
+          setActionSuccess(`Created and started ${created.name}.`);
+        } catch (caught) {
+          setActionError(
+            `${created.name} was saved as a draft, but it could not start. ${errorMessage(caught)}`,
+          );
+        }
+      } else {
+        setActionSuccess(`Created ${created.name} as a draft.`);
+      }
+    } catch (caught) {
+      setActionError(errorMessage(caught));
+    } finally {
+      try {
+        await onSettled();
+      } catch (caught) {
+        setActionSuccess(null);
+        setActionError(
+          (current) =>
+            current ??
+            `The experiment action completed, but the list refresh failed. ${errorMessage(caught)}`,
+        );
+      }
+      setBusyIntent(null);
+    }
+  };
+
+  const runSubmit = (intent: SubmitIntent) =>
+    handleSubmit((formValues) => submit(formValues, intent));
+
+  return (
+    <Card
+      className="overflow-hidden"
+      onSubmit={runSubmit("draft")}
+      render={<form />}
+    >
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2" render={<h2 />}>
+          <FlaskConical aria-hidden="true" />
+          Quick create
+        </CardTitle>
+        <CardDescription>
+          Start from a committed local preset, then change only the variables
+          this trial needs.
+        </CardDescription>
+      </CardHeader>
+
+      <CardPanel className="flex flex-col gap-6">
+        <dl className="grid gap-4 sm:grid-cols-3">
+          <ProtocolDatum
+            label="Runtime"
+            value={humanize(values.mode ?? "local-research")}
+          />
+          <ProtocolDatum
+            label="Study shape"
+            value={`${values.clients ?? 0} clients × ${values.rounds ?? 0} rounds`}
+          />
+          <ProtocolDatum
+            label="Defense / threat"
+            value={`${humanize(aggregation)} · ${humanize(values.attack ?? "none")}`}
+          />
+        </dl>
+        <Separator />
+
+        {actionError ? (
+          <Alert variant="error">
+            <TriangleAlert aria-hidden="true" />
+            <AlertTitle>Experiment action failed</AlertTitle>
+            <AlertDescription>{actionError}</AlertDescription>
+          </Alert>
+        ) : null}
+        {actionSuccess ? (
+          <Alert variant="success">
+            <CircleCheck aria-hidden="true" />
+            <AlertTitle>Experiment saved</AlertTitle>
+            <AlertDescription>{actionSuccess}</AlertDescription>
+          </Alert>
+        ) : null}
+
+        <Fieldset className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+          <FieldsetLegend className="sr-only">Experiment basics</FieldsetLegend>
+          <Controller
+            control={control}
+            name="preset"
+            render={({ field }) => (
+              <Field>
+                <FieldLabel htmlFor="experiment-preset">
+                  Configuration preset
+                </FieldLabel>
+                <Select
+                  items={CONFIG_PRESET_OPTIONS.map((option) => ({
+                    label: option.label,
+                    value: option.id,
+                  }))}
+                  onValueChange={(value) => {
+                    const preset = value as ExperimentFormValues["preset"];
+                    field.onChange(preset);
+                    reset(formValuesForPreset(preset));
+                  }}
+                  value={field.value}
+                >
+                  <SelectTrigger id="experiment-preset">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectPopup>
+                    <SelectGroup>
+                      {CONFIG_PRESET_OPTIONS.map((option) => (
+                        <SelectItem key={option.id} value={option.id}>
+                          {option.label}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectPopup>
+                </Select>
+                <FieldDescription>
+                  Presets reset every field to a committed configuration.
+                </FieldDescription>
+              </Field>
+            )}
+          />
+
+          <Field
+            className="md:col-span-1 lg:col-span-2"
+            invalid={Boolean(errors.name)}
+          >
+            <FieldLabel htmlFor="experiment-name">Experiment name</FieldLabel>
+            <Input
+              aria-invalid={Boolean(errors.name)}
+              autoComplete="off"
+              id="experiment-name"
+              {...register("name", {
+                maxLength: {
+                  message: "Use 120 characters or fewer.",
+                  value: 120,
+                },
+                pattern: {
+                  message:
+                    "Use letters, numbers, spaces, dots, underscores, or hyphens.",
+                  value:
+                    /^[A-Za-z0-9._-](?:[A-Za-z0-9 ._-]{0,118}[A-Za-z0-9._-])?$/,
+                },
+                required: "Enter an experiment name.",
+              })}
+            />
+            {errors.name ? (
+              <FieldError>{errors.name.message}</FieldError>
+            ) : (
+              <FieldDescription>
+                This becomes the run name in the resolved configuration.
+              </FieldDescription>
+            )}
+          </Field>
+
+          <SelectField control={control} name="mode" options={MODE_OPTIONS} />
+        </Fieldset>
+
+        <QuickCreateSections
+          aggregation={values.aggregation}
+          attack={values.attack}
+          clients={values.clients}
+          control={control}
+          errors={errors}
+          maliciousFraction={values.maliciousFraction}
+          partition={values.partition}
+          register={register}
+          rho={values.rho}
+          rounds={values.rounds}
+          seed={values.seed}
+          tdawVariant={values.tdawVariant}
+        />
+      </CardPanel>
+      <Separator />
+
+      <CardFooter className="flex-col items-stretch gap-3 sm:flex-row sm:justify-between">
+        <CardDescription className="max-w-xl">
+          {secAggStartUnavailable
+            ? "SecAgg+ is a Phase 7 planning mode. Save this configuration as a draft; the control API cannot start it yet."
+            : "Creating a draft only stores the validated configuration. Starting allocates a unique artifact path and enters the selected runtime."}
+        </CardDescription>
+        <div className="flex flex-col-reverse gap-2 sm:flex-row">
+          <Button
+            disabled={busyIntent !== null}
+            loading={busyIntent === "draft"}
+            type="submit"
+            variant="outline"
+          >
+            <Save aria-hidden="true" data-icon="inline-start" />
+            Create draft
+          </Button>
+          <Button
+            disabled={busyIntent !== null || secAggStartUnavailable}
+            loading={busyIntent === "start"}
+            onClick={runSubmit("start")}
+            type="button"
+          >
+            <Play aria-hidden="true" data-icon="inline-start" />
+            Create &amp; start
+          </Button>
+        </div>
+      </CardFooter>
+    </Card>
+  );
+}
+
+function ProtocolDatum({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-muted-foreground text-sm">{label}</dt>
+      <dd className="truncate font-medium">{value}</dd>
+    </div>
+  );
+}
+
+function errorMessage(caught: unknown) {
+  return caught instanceof Error
+    ? caught.message
+    : "The control API returned an unknown error.";
+}

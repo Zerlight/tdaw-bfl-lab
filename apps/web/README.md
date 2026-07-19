@@ -1,13 +1,29 @@
 # TDAW experiment dashboard
 
-A Next.js dashboard scaffold for configuring and observing workshop experiments.
+A Next.js experiment cockpit for configuring, running, inspecting, and
+comparing workshop experiments through the Rust control API.
 
 ## Current behavior
 
-- Uses SWR to poll the Rust control API's experiment list.
-- Creates and queues experiment records through the scaffold API.
-- Shows a complete demo run for metrics, client decisions, timing, and digit/data inspection while the priority P1 metrics endpoints are not implemented.
-- Uses TanStack Table only for tabular state and Apache ECharts for plots.
+- Uses SWR for experiment lifecycle, metrics, client decisions, curated samples,
+  artifacts, health, and comparison data. Only queued/running records poll, and
+  bounded metric/client endpoints are read through all available pages.
+- Zod-validates every API payload before rendering it.
+- Creates contract-valid draft experiments, starts/stops eligible runs, and
+  revalidates lifecycle state after successful or failed mutations.
+- Shows live detail charts, round-scoped client evidence, optional curated MNIST
+  samples, safe artifact metadata, and an aligned two-run comparison.
+- Uses TanStack Table only for the per-client evidence table and Apache ECharts
+  for plots.
+- Keeps wide evidence tables locally scrollable so list, detail, and comparison
+  pages remain viewport-bound on narrow screens.
+
+Browser requests use a same-origin Next.js rewrite because the local control API
+does not expose cross-origin browser access. Set the server-only
+`TDAW_API_BASE` environment variable to override the default
+`http://127.0.0.1:8787` target. A missing curated `samples.json` is expected and
+renders as an unavailable state; the API exposes artifact metadata, not file
+downloads.
 
 ## coss UI
 

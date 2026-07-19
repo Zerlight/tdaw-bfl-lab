@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 
 import "./globals.css";
 import { Inter, Geist_Mono } from "next/font/google";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
 const geistMono = Geist_Mono({ subsets: ["latin"], variable: "--font-mono" });
@@ -24,13 +25,15 @@ export default function RootLayout({
     <html
       lang="en"
       className={cn(
-        "font-mono",
+        "font-sans",
         inter.variable,
         interHeading.variable,
         geistMono.variable,
       )}
     >
-      <body>{children}</body>
+      <body>
+        <TooltipProvider>{children}</TooltipProvider>
+      </body>
     </html>
   );
 }

@@ -10,7 +10,7 @@ Generated for the NUS summer workshop prototype. This file separates **present s
 - Single-process Python MNIST runner with deterministic partitions, attacks, server validation, events, summaries, and baseline selection.
 - Implemented Flower visible-update adapter plus a documented long-lived Compose federation; SecAgg+ remains an unimplemented aggregate-only placeholder.
 - Durable Rust Axum control API with PostgreSQL/SQLx lifecycle metadata, local-process supervision, Flower submission boundaries, and filesystem artifact queries.
-- Next.js dashboard scaffold using SWR, ECharts, React Hook Form, Zod, TanStack Table only, and generated coss UI source components.
+- API-backed Next.js dashboard using SWR, ECharts, React Hook Form, Zod, TanStack Table only, and generated coss UI source components.
 - mise tasks, committed lockfiles, example configs, schemas, CI scaffold, and repository validation script.
 
 `PACK_MANIFEST.json` records the original generated startup pack. It is provenance, not a live manifest after target-machine bootstrap and coss generation; Git and the committed lockfiles are the working-tree source of truth.
@@ -48,8 +48,9 @@ On macOS arm64 under the pinned mise toolchain:
 - `flwr build --app apps/federation` packages a valid format-1 FAB with the selected MIT License and the Flower 1.32.1-compatible dependency range; authenticated run submission remains a Phase 5 control-plane acceptance check.
 - the control API's 3 isolated SQLx store tests and 12 HTTP/lifecycle integration tests pass against loopback PostgreSQL, a sanitized stub child process, artifact-scoped cooperative orphan recovery, natural-exit and stop-result preservation, retryable start and terminal writes, durable local/Flower start compensation, retained untracked-submission retries, live JSONL-tail routing, and a stub Flower submit/cancel/status boundary;
 - the standard PostgreSQL 18.4 Compose service binds to loopback, uses a named volume, and reaches healthy status under the local Docker/OrbStack-compatible workflow.
+- the Phase 6 dashboard passes Prettier, ESLint, TypeScript, and the Next.js production build; a contract-faithful loopback fixture verifies draft creation, start/stop lifecycle mutations, terminal polling shutdown, forward-compatible historical records, list/detail/compare flows, chart and table rendering, and 390-pixel responsive layouts without page-level horizontal overflow.
 
-The target-machine setup baseline, priority P1 experiment-coverage slice, Flower adapter/runtime infrastructure, and Phase 5 control lifecycle are verified through their deterministic and isolated boundaries. Live authenticated TLS provisioning/run submission, dashboard integration, and SecAgg+ remain tracked in `TASKS.md`.
+The target-machine setup baseline, priority P1 experiment-coverage slice, Flower adapter/runtime infrastructure, Phase 5 control lifecycle, and Phase 6 dashboard integration are verified through their deterministic and isolated boundaries. Live authenticated TLS provisioning/run submission and SecAgg+ remain tracked in `TASKS.md`.
 
 ## First Codex objective
 

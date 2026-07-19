@@ -102,6 +102,18 @@ The server may return a small curated set of sample images as PNG or compact arr
 - Plot axes always include units and round numbers.
 - Provide an explicit “simulator ground truth” badge for malicious labels; do not imply the detector knows them.
 
-## Initial implementation in the pack
+## Phase 6 implementation status
 
-The included dashboard renders mock/fallback data and exercises SWR, TanStack Table, and ECharts. Temporary UI primitives are local placeholders. Run `mise run coss-init`, inspect the generated diff, then replace the placeholders with coss UI components before considering the frontend complete.
+The dashboard consumes the Phase 5 control API through a same-origin Next.js
+rewrite, validates every response with Zod, and uses SWR for lifecycle and
+artifact-derived server state. The list, detail, and two-run comparison pages use
+the committed coss source components; TanStack Table remains isolated to the
+client-decision grid and ECharts owns experiment plots. Bounded metric and client
+endpoints are followed through every page, active runs poll until terminal, and a
+final revalidation captures the terminal response before polling stops.
+
+The public API currently exposes artifact metadata but no download route, and
+does not expose authoritative run-duration timestamps. The UI therefore labels
+artifact metadata and measured round timing explicitly rather than presenting
+invented links or duration values. Curated samples remain optional and a missing
+catalog is an expected empty state.

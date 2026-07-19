@@ -1,5 +1,10 @@
-import { ExperimentDashboard } from "@/components/dashboard/experiment-dashboard";
+import { AppShell } from "@/components/app-shell";
+import { ExperimentsOverview } from "@/components/experiments/experiments-overview";
 
 export default function HomePage() {
-  return <ExperimentDashboard />;
+  return (
+    <AppShell active="experiments">
+      <ExperimentsOverview />
+    </AppShell>
+  );
 }

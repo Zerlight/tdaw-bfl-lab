@@ -55,19 +55,19 @@ mise run api
 mise run web
 ```
 
-The pack contains the Rust algorithm source, a verified local-process MNIST runner, the equivalent Flower visible-update adapter, a long-lived five-SuperNode Compose federation, a durable control API, and a disconnected dashboard scaffold. On the target macOS arm64 machine, the pinned toolchain, Rust bridge, five-round smoke run, Flower synthetic equivalence gate, deployment images, control lifecycle integration suite, and Compose health checks pass. Live authenticated Flower submission and dashboard integration remain staged. See `PACK_STATUS.md` for the exact verification record.
+The pack contains the Rust algorithm source, a verified local-process MNIST runner, the equivalent Flower visible-update adapter, a long-lived five-SuperNode Compose federation, a durable control API, and an API-backed experiment dashboard. On the target macOS arm64 machine, the pinned toolchain, Rust bridge, five-round smoke run, Flower synthetic equivalence gate, deployment images, control lifecycle integration suite, dashboard production checks, and Compose health checks pass. Live authenticated Flower submission remains staged. See `PACK_STATUS.md` for the exact verification record.
 
 ## Technology choices
 
-| Layer | Choice |
-|---|---|
-| Algorithm core | Rust (`tdaw-core`) |
-| Python bridge | PyO3 + maturin (`tdaw-py`) |
-| Training | PyTorch, torchvision, MNIST |
-| Federated orchestration | Flower; visible-update strategy first, SecAgg+ comparison later |
-| Control plane | Rust, Axum, PostgreSQL/SQLx metadata, filesystem run artifacts; local PostgreSQL via Docker Compose or OrbStack |
-| Frontend | Next.js, React, SWR, coss UI, TanStack Table only, Apache ECharts |
-| Toolchain | mise, uv, pnpm, Cargo |
+| Layer                   | Choice                                                                                                          |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Algorithm core          | Rust (`tdaw-core`)                                                                                              |
+| Python bridge           | PyO3 + maturin (`tdaw-py`)                                                                                      |
+| Training                | PyTorch, torchvision, MNIST                                                                                     |
+| Federated orchestration | Flower; visible-update strategy first, SecAgg+ comparison later                                                 |
+| Control plane           | Rust, Axum, PostgreSQL/SQLx metadata, filesystem run artifacts; local PostgreSQL via Docker Compose or OrbStack |
+| Frontend                | Next.js, React, SWR, coss UI, TanStack Table only, Apache ECharts                                               |
+| Toolchain               | mise, uv, pnpm, Cargo                                                                                           |
 
 ## Research question
 

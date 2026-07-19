@@ -45,9 +45,9 @@ Status markers: `[ ]` not started, `[-]` in progress, `[x]` complete. `P0`, `P1`
 - [ ] Complete one live authenticated end-to-end Flower run through the control API.
 - [x] Parse JSONL incrementally and expose bounded metrics/client-decision/sample/artifact endpoints.
 - [x] Initialize coss UI, review the generated component/license diff, and replace temporary primitives.
-- [ ] Connect the dashboard to the API with SWR polling.
-- [ ] Implement experiment form, status cards, accuracy/loss charts, timing charts, digit samples, and TanStack client table.
-- [ ] Add a two-run comparison screen.
+- [x] Connect the dashboard to the API with SWR polling.
+- [x] Implement experiment form, status cards, accuracy/loss charts, timing charts, digit samples, and TanStack client table.
+- [x] Add a two-run comparison screen.
 
 ## Priority P2 — strict/privacy comparison
 
