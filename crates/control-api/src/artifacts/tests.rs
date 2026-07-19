@@ -106,6 +106,49 @@ fn aggregated(round: u32) -> Value {
     )
 }
 
+fn secagg_aggregated(round: u32) -> Value {
+    event(
+        "round_aggregated",
+        Some(round),
+        json!({
+            "aggregation_method": "fedavg",
+            "aggregation_variant": null,
+            "aggregation_backend": "flower_secaggplus",
+            "observability": "aggregate_only",
+            "timing_ms": {
+                "aggregation_wall": 11.0,
+                "test_evaluation": 4.0,
+                "round_wall": 18.0,
+                "secaggplus_setup": 1.0,
+                "secaggplus_share_keys": 2.0,
+                "secaggplus_collect_masked_vectors": 5.0,
+                "secaggplus_unmask": 3.0,
+                "secaggplus_protocol": 11.0
+            },
+            "approximate_communication_bytes": 1000,
+            "secure_aggregation": {
+                "protocol": "SecAgg+",
+                "workflow": "SecAggPlusWorkflow",
+                "num_shares": 5,
+                "threshold": 3,
+                "sampled_client_count": 5,
+                "contributing_client_count": 4,
+                "dropout_count": 1,
+                "communication": {
+                    "measurement": "flower_record_count_bytes",
+                    "transport_framing_included": false,
+                    "baseline_model_payload_bytes": 1000,
+                    "protocol_payload_bytes_sent": 1600,
+                    "protocol_payload_bytes_received": 2400,
+                    "protocol_payload_bytes_total": 4000,
+                    "payload_overhead_bytes": 3000,
+                    "payload_overhead_ratio": 4.0
+                }
+            }
+        }),
+    )
+}
+
 fn test_evaluation(round: u32, accuracy: f64) -> Value {
     event(
         "evaluation",
@@ -137,6 +180,32 @@ fn joins_complete_metrics_and_applies_after_round() {
     assert_eq!(metrics[0].round, 2);
     assert_eq!(metrics[0].test_accuracy, 0.9);
     assert_eq!(metrics[0].aggregation_method, AggregationMethod::Fedavg);
+}
+
+#[test]
+fn aggregate_only_metrics_omit_client_evidence_and_expose_protocol_cost() {
+    let test_run = TestRun::new();
+    test_run.write_events(&[secagg_aggregated(1), test_evaluation(1, 0.8)]);
+
+    let metrics = test_run.artifacts().metrics(0).expect("query metrics");
+
+    assert_eq!(metrics.len(), 1);
+    assert_eq!(
+        metrics[0].aggregation_backend,
+        AggregationBackend::FlowerSecaggplus
+    );
+    assert_eq!(
+        metrics[0].observability,
+        Some(AggregationObservability::AggregateOnly)
+    );
+    assert!(metrics[0].detector.is_none());
+    assert!(metrics[0].oracle_honest_mean_distance.is_none());
+    let secure = metrics[0]
+        .secure_aggregation
+        .as_ref()
+        .expect("secure aggregation metrics");
+    assert_eq!(secure.contributing_client_count, 4);
+    assert_eq!(secure.communication.payload_overhead_bytes, 3000);
 }
 
 #[test]

@@ -19,9 +19,10 @@ use serde_json::Value;
 mod types;
 
 pub use self::types::{
-    AggregationBackend, AggregationMethod, AggregationVariant, ArtifactMetadata, ClientDecision,
-    ClientSampleSummary, ComponentScores, DetectorMetrics, DigitSample, Fingerprint, RoundMetric,
-    SampleCatalog, TimingBreakdown,
+    AggregationBackend, AggregationMethod, AggregationObservability, AggregationVariant,
+    ArtifactMetadata, ClientDecision, ClientSampleSummary, ComponentScores, DetectorMetrics,
+    DigitSample, Fingerprint, RoundMetric, SampleCatalog, SecaggplusCommunication,
+    SecureAggregationMetrics, TimingBreakdown,
 };
 
 const EVENTS_ARTIFACT: &str = "events.jsonl";
@@ -156,10 +157,12 @@ impl RunArtifacts {
                     aggregation_method: aggregate.aggregation_method,
                     aggregation_variant: aggregate.aggregation_variant,
                     aggregation_backend: aggregate.aggregation_backend,
+                    observability: aggregate.observability,
                     detector: aggregate.detector,
                     oracle_honest_mean_distance: aggregate.oracle_honest_mean_distance,
                     timing_ms: aggregate.timing_ms,
                     approximate_communication_bytes: aggregate.approximate_communication_bytes,
+                    secure_aggregation: aggregate.secure_aggregation,
                 })),
                 _ => None,
             })
@@ -552,10 +555,15 @@ struct RoundAggregatedPayload {
     aggregation_method: AggregationMethod,
     aggregation_variant: Option<AggregationVariant>,
     aggregation_backend: AggregationBackend,
-    detector: DetectorMetrics,
+    #[serde(default)]
+    observability: Option<AggregationObservability>,
+    #[serde(default)]
+    detector: Option<DetectorMetrics>,
     oracle_honest_mean_distance: Option<f64>,
     timing_ms: TimingBreakdown,
     approximate_communication_bytes: u64,
+    #[serde(default)]
+    secure_aggregation: Option<SecureAggregationMetrics>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]

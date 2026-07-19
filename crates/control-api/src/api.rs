@@ -254,12 +254,6 @@ impl ControlPlane {
                 format!("experiment {id} is {:?}, expected draft", record.status),
             ));
         }
-        if record.execution_mode == ExecutionMode::FlowerSecaggplus {
-            return Err(ApiError::conflict(
-                "execution_mode_unavailable",
-                "flower-secaggplus is reserved for the separate aggregate-only Phase 7 adapter",
-            ));
-        }
         let validated = self
             .validator
             .validate(&record.config)
@@ -285,8 +279,9 @@ impl ControlPlane {
 
         match queued.execution_mode {
             ExecutionMode::LocalResearch => self.start_local(queued, launch_config).await,
-            ExecutionMode::FlowerVisible => self.start_flower(queued, launch_config).await,
-            ExecutionMode::FlowerSecaggplus => unreachable!("SecAgg+ start is rejected above"),
+            ExecutionMode::FlowerVisible | ExecutionMode::FlowerSecaggplus => {
+                self.start_flower(queued, launch_config).await
+            }
         }
     }
 

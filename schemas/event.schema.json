@@ -70,13 +70,9 @@
       "type": "object",
       "additionalProperties": { "type": "number", "minimum": 0 },
       "required": [
-        "model_training",
-        "attack_injection",
-        "server_validation",
         "aggregation_wall",
         "test_evaluation",
-        "round_wall",
-        "python_array_conversion"
+        "round_wall"
       ],
       "properties": {
         "model_training": { "type": "number", "minimum": 0 },
@@ -98,7 +94,60 @@
         "rust_output_array_conversion": { "type": "number", "minimum": 0 },
         "rust_output_json_serialization": { "type": "number", "minimum": 0 },
         "baseline_aggregation": { "type": "number", "minimum": 0 },
-        "baseline_total_wall": { "type": "number", "minimum": 0 }
+        "baseline_total_wall": { "type": "number", "minimum": 0 },
+        "secaggplus_setup": { "type": "number", "minimum": 0 },
+        "secaggplus_share_keys": { "type": "number", "minimum": 0 },
+        "secaggplus_collect_masked_vectors": { "type": "number", "minimum": 0 },
+        "secaggplus_unmask": { "type": "number", "minimum": 0 },
+        "secaggplus_protocol": { "type": "number", "minimum": 0 }
+      }
+    },
+    "secaggplus_communication": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "measurement",
+        "transport_framing_included",
+        "baseline_model_payload_bytes",
+        "protocol_payload_bytes_sent",
+        "protocol_payload_bytes_received",
+        "protocol_payload_bytes_total",
+        "payload_overhead_bytes",
+        "payload_overhead_ratio"
+      ],
+      "properties": {
+        "measurement": { "const": "flower_record_count_bytes" },
+        "transport_framing_included": { "const": false },
+        "baseline_model_payload_bytes": { "type": "integer", "minimum": 0 },
+        "protocol_payload_bytes_sent": { "type": "integer", "minimum": 0 },
+        "protocol_payload_bytes_received": { "type": "integer", "minimum": 0 },
+        "protocol_payload_bytes_total": { "type": "integer", "minimum": 0 },
+        "payload_overhead_bytes": { "type": "integer" },
+        "payload_overhead_ratio": { "type": "number", "minimum": 0 }
+      }
+    },
+    "secure_aggregation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "protocol",
+        "workflow",
+        "num_shares",
+        "threshold",
+        "sampled_client_count",
+        "contributing_client_count",
+        "dropout_count",
+        "communication"
+      ],
+      "properties": {
+        "protocol": { "const": "SecAgg+" },
+        "workflow": { "const": "SecAggPlusWorkflow" },
+        "num_shares": { "type": "integer", "minimum": 2 },
+        "threshold": { "type": "integer", "minimum": 2 },
+        "sampled_client_count": { "type": "integer", "minimum": 2 },
+        "contributing_client_count": { "type": "integer", "minimum": 2 },
+        "dropout_count": { "type": "integer", "minimum": 0 },
+        "communication": { "$ref": "#/$defs/secaggplus_communication" }
       }
     },
     "run_started_payload": {
@@ -140,6 +189,9 @@
         "partition_manifest_hash": { "type": "string" },
         "data_loading_ms": { "type": "number", "minimum": 0 },
         "runtime": { "type": "object" }
+        ,
+        "observability": { "enum": ["individual_updates", "aggregate_only"] },
+        "secure_aggregation": { "type": "object", "additionalProperties": true }
       }
     },
     "round_started_payload": {
@@ -207,12 +259,6 @@
         "aggregation_method",
         "aggregation_variant",
         "aggregation_backend",
-        "accepted_count",
-        "rejected_count",
-        "used_fallback",
-        "detector",
-        "diagnostics",
-        "oracle_honest_mean_distance",
         "timing_ms",
         "approximate_communication_bytes"
       ],
@@ -220,8 +266,15 @@
         "aggregation_method": { "enum": ["fedavg", "coordinate_median", "trimmed_mean", "tdaw"] },
         "aggregation_variant": { "$ref": "#/$defs/tdaw_variant" },
         "aggregation_backend": {
-          "enum": ["rust_tdaw", "numpy", "rust_bridge", "numpy_fallback"]
+          "enum": [
+            "rust_tdaw",
+            "numpy",
+            "rust_bridge",
+            "numpy_fallback",
+            "flower_secaggplus"
+          ]
         },
+        "observability": { "enum": ["individual_updates", "aggregate_only"] },
         "accepted_count": { "type": "integer", "minimum": 0 },
         "rejected_count": { "type": "integer", "minimum": 0 },
         "used_fallback": { "type": "boolean" },
@@ -229,55 +282,125 @@
         "diagnostics": { "type": "object", "additionalProperties": true },
         "oracle_honest_mean_distance": { "type": ["number", "null"], "minimum": 0 },
         "timing_ms": { "$ref": "#/$defs/timing_ms" },
-        "approximate_communication_bytes": { "type": "integer", "minimum": 0 }
+        "approximate_communication_bytes": { "type": "integer", "minimum": 0 },
+        "secure_aggregation": { "$ref": "#/$defs/secure_aggregation" }
       },
       "allOf": [
         {
           "if": {
-            "properties": { "aggregation_method": { "const": "tdaw" } },
-            "required": ["aggregation_method"]
+            "properties": { "aggregation_backend": { "const": "flower_secaggplus" } },
+            "required": ["aggregation_backend"]
           },
           "then": {
+            "required": ["observability", "secure_aggregation"],
             "properties": {
-              "aggregation_variant": {
-                "enum": ["full", "fingerprint_only", "temporal_ema"]
-              },
-              "aggregation_backend": { "const": "rust_tdaw" },
+              "aggregation_method": { "const": "fedavg" },
+              "aggregation_variant": { "const": null },
+              "observability": { "const": "aggregate_only" },
               "timing_ms": {
                 "required": [
-                  "python_input_json_serialization",
-                  "python_output_json_deserialization",
-                  "bridge_call_wall",
-                  "bridge_total_wall",
-                  "rust_input_copy",
-                  "rust_input_json_deserialization",
-                  "rust_fingerprinting",
-                  "rust_scoring_weighting",
-                  "rust_aggregation",
-                  "rust_output_array_conversion",
-                  "rust_output_json_serialization"
+                  "secaggplus_setup",
+                  "secaggplus_share_keys",
+                  "secaggplus_collect_masked_vectors",
+                  "secaggplus_unmask",
+                  "secaggplus_protocol"
                 ]
               }
+            },
+            "not": {
+              "anyOf": [
+                { "required": ["accepted_count"] },
+                { "required": ["rejected_count"] },
+                { "required": ["used_fallback"] },
+                { "required": ["detector"] },
+                { "required": ["oracle_honest_mean_distance"] }
+              ]
             }
           },
           "else": {
-            "properties": {
-              "aggregation_variant": { "const": null },
-              "aggregation_backend": {
-                "enum": ["numpy", "rust_bridge", "numpy_fallback"]
+            "required": [
+              "accepted_count",
+              "rejected_count",
+              "used_fallback",
+              "detector",
+              "diagnostics",
+              "oracle_honest_mean_distance"
+            ],
+            "not": { "required": ["secure_aggregation"] },
+            "properties": { "observability": { "const": "individual_updates" } },
+            "allOf": [
+              {
+                "if": {
+                  "properties": { "aggregation_method": { "const": "tdaw" } },
+                  "required": ["aggregation_method"]
+                },
+                "then": {
+                  "properties": {
+                    "aggregation_variant": {
+                      "enum": ["full", "fingerprint_only", "temporal_ema"]
+                    },
+                    "aggregation_backend": { "const": "rust_tdaw" },
+                    "timing_ms": {
+                      "required": [
+                        "model_training",
+                        "attack_injection",
+                        "server_validation",
+                        "python_array_conversion",
+                        "python_input_json_serialization",
+                        "python_output_json_deserialization",
+                        "bridge_call_wall",
+                        "bridge_total_wall",
+                        "rust_input_copy",
+                        "rust_input_json_deserialization",
+                        "rust_fingerprinting",
+                        "rust_scoring_weighting",
+                        "rust_aggregation",
+                        "rust_output_array_conversion",
+                        "rust_output_json_serialization"
+                      ]
+                    }
+                  }
+                },
+                "else": {
+                  "properties": {
+                    "aggregation_variant": { "const": null },
+                    "aggregation_backend": {
+                      "enum": ["numpy", "rust_bridge", "numpy_fallback"]
+                    },
+                    "timing_ms": {
+                      "required": [
+                        "model_training",
+                        "attack_injection",
+                        "server_validation",
+                        "python_array_conversion",
+                        "baseline_aggregation",
+                        "baseline_total_wall"
+                      ]
+                    }
+                  }
+                }
               },
-              "timing_ms": {
-                "required": ["baseline_aggregation", "baseline_total_wall"]
+              {
+                "if": {
+                  "properties": { "aggregation_method": { "const": "fedavg" } },
+                  "required": ["aggregation_method"]
+                },
+                "then": { "properties": { "aggregation_backend": { "const": "numpy" } } }
+              },
+              {
+                "properties": {
+                  "timing_ms": {
+                    "required": [
+                      "model_training",
+                      "attack_injection",
+                      "server_validation",
+                      "python_array_conversion"
+                    ]
+                  }
+                }
               }
-            }
+            ]
           }
-        },
-        {
-          "if": {
-            "properties": { "aggregation_method": { "const": "fedavg" } },
-            "required": ["aggregation_method"]
-          },
-          "then": { "properties": { "aggregation_backend": { "const": "numpy" } } }
         }
       ]
     },

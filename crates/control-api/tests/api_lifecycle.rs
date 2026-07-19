@@ -811,6 +811,45 @@ async fn flower_lifecycle_uses_stub_boundary_and_reconciles_after_restart(
 
 #[sqlx::test(migrations = "./migrations")]
 #[ignore = "requires the isolated PostgreSQL integration task"]
+async fn flower_secaggplus_uses_the_existing_federation_boundary(
+    pool: PgPool,
+) -> Result<(), Box<dyn Error>> {
+    let harness = Harness::new(pool).await?;
+    let router = harness.router();
+    let id = create(&router, "flower-secaggplus").await?;
+
+    let (start_status, started) = call(
+        &router,
+        Method::POST,
+        &format!("/api/v1/experiments/{id}/start"),
+        None,
+    )
+    .await?;
+    assert_eq!(start_status, StatusCode::OK, "{started}");
+    assert_eq!(started["status"], "running");
+
+    let registration: Value =
+        serde_json::from_slice(&std::fs::read(harness.registry.join(format!("{id}.json")))?)?;
+    assert_eq!(
+        registration["experiment_config"]["execution"]["mode"],
+        "flower-secaggplus"
+    );
+    assert_eq!(harness.flower.snapshot().await.submissions.len(), 1);
+
+    let (stop_status, stopped) = call(
+        &router,
+        Method::POST,
+        &format!("/api/v1/experiments/{id}/stop"),
+        None,
+    )
+    .await?;
+    assert_eq!(stop_status, StatusCode::OK, "{stopped}");
+    assert_eq!(stopped["status"], "stopped");
+    Ok(())
+}
+
+#[sqlx::test(migrations = "./migrations")]
+#[ignore = "requires the isolated PostgreSQL integration task"]
 async fn flower_start_compensation_retries_after_restart(
     pool: PgPool,
 ) -> Result<(), Box<dyn Error>> {

@@ -79,9 +79,9 @@ paths:
       operationId: startExperiment
       description: >-
         Validates the persisted config, reserves a unique artifact directory,
-        then spawns one local-research runner or submits to the already-running
-        Flower federation. Never creates training containers. SecAgg+ remains
-        unavailable until the separate aggregate-only adapter is implemented.
+        then spawns one local-research runner or submits a visible-update or
+        aggregate-only SecAgg+ run to the already-running Flower federation.
+        Never creates training containers.
       responses:
         "200":
           description: Experiment running with its execution identity durably persisted
@@ -160,8 +160,9 @@ paths:
       operationId: getClientDecisions
       description: >-
         Returns bounded scalar decision evidence projected from version 2 JSONL
-        events. Never returns full model updates. A run without events returns an
-        empty array. Results are ordered by client_id ascending. While the
+        events. Never returns full model updates. Aggregate-only SecAgg+ runs and
+        runs without decision events return an empty array. Results are ordered
+        by client_id ascending. While the
         experiment is queued or running, only newline-terminated records belong
         to the snapshot; after it is terminal, an incomplete or malformed tail
         returns 422.
@@ -310,8 +311,6 @@ components:
         - aggregation_method
         - aggregation_variant
         - aggregation_backend
-        - detector
-        - oracle_honest_mean_distance
         - timing_ms
         - approximate_communication_bytes
       properties:
@@ -322,13 +321,15 @@ components:
           enum: [fedavg, coordinate_median, trimmed_mean, tdaw]
         aggregation_variant: { $ref: "#/components/schemas/AggregationVariant" }
         aggregation_backend:
-          enum: [rust_tdaw, numpy, rust_bridge, numpy_fallback]
+          enum: [rust_tdaw, numpy, rust_bridge, numpy_fallback, flower_secaggplus]
+        observability: { $ref: "#/components/schemas/AggregationObservability" }
         detector: { $ref: "#/components/schemas/DetectorMetrics" }
         oracle_honest_mean_distance:
           type: [number, "null"]
           minimum: 0
         timing_ms: { $ref: "#/components/schemas/TimingBreakdown" }
         approximate_communication_bytes: { type: integer, minimum: 0 }
+        secure_aggregation: { $ref: "#/components/schemas/SecureAggregationMetrics" }
     ClientDecision:
       type: object
       additionalProperties: false
@@ -412,6 +413,9 @@ components:
       type: [string, "null"]
       enum: [full, fingerprint_only, temporal_ema, null]
       description: Named TDAW ablation; null for non-TDAW baselines.
+    AggregationObservability:
+      enum: [individual_updates, aggregate_only]
+      description: Evidence available to trusted server application code for this round.
     DetectorMetrics:
       type: object
       additionalProperties: false
@@ -447,13 +451,9 @@ components:
       type: object
       additionalProperties: false
       required:
-        - model_training
-        - attack_injection
-        - server_validation
         - aggregation_wall
         - test_evaluation
         - round_wall
-        - python_array_conversion
       properties:
         model_training: { type: number, minimum: 0 }
         attack_injection: { type: number, minimum: 0 }
@@ -475,6 +475,53 @@ components:
         rust_output_json_serialization: { type: number, minimum: 0 }
         baseline_aggregation: { type: number, minimum: 0 }
         baseline_total_wall: { type: number, minimum: 0 }
+        secaggplus_setup: { type: number, minimum: 0 }
+        secaggplus_share_keys: { type: number, minimum: 0 }
+        secaggplus_collect_masked_vectors: { type: number, minimum: 0 }
+        secaggplus_unmask: { type: number, minimum: 0 }
+        secaggplus_protocol: { type: number, minimum: 0 }
+    SecureAggregationMetrics:
+      type: object
+      additionalProperties: false
+      required:
+        - protocol
+        - workflow
+        - num_shares
+        - threshold
+        - sampled_client_count
+        - contributing_client_count
+        - dropout_count
+        - communication
+      properties:
+        protocol: { const: "SecAgg+" }
+        workflow: { const: SecAggPlusWorkflow }
+        num_shares: { type: integer, minimum: 2 }
+        threshold: { type: integer, minimum: 2 }
+        sampled_client_count: { type: integer, minimum: 2 }
+        contributing_client_count: { type: integer, minimum: 2 }
+        dropout_count: { type: integer, minimum: 0 }
+        communication: { $ref: "#/components/schemas/SecaggplusCommunication" }
+    SecaggplusCommunication:
+      type: object
+      additionalProperties: false
+      required:
+        - measurement
+        - transport_framing_included
+        - baseline_model_payload_bytes
+        - protocol_payload_bytes_sent
+        - protocol_payload_bytes_received
+        - protocol_payload_bytes_total
+        - payload_overhead_bytes
+        - payload_overhead_ratio
+      properties:
+        measurement: { const: flower_record_count_bytes }
+        transport_framing_included: { const: false }
+        baseline_model_payload_bytes: { type: integer, minimum: 0 }
+        protocol_payload_bytes_sent: { type: integer, minimum: 0 }
+        protocol_payload_bytes_received: { type: integer, minimum: 0 }
+        protocol_payload_bytes_total: { type: integer, minimum: 0 }
+        payload_overhead_bytes: { type: integer }
+        payload_overhead_ratio: { type: number, minimum: 0 }
     ArtifactMetadata:
       type: object
       additionalProperties: false

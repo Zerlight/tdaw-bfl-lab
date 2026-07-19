@@ -38,6 +38,60 @@ pub enum AggregationBackend {
     RustBridge,
     /// Explicitly enabled NumPy fallback.
     NumpyFallback,
+    /// Flower's aggregate-only SecAgg+ workflow.
+    FlowerSecaggplus,
+}
+
+/// Server observability available for an aggregation round.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AggregationObservability {
+    /// The server receives individual client model updates.
+    IndividualUpdates,
+    /// The server receives only the unmasked aggregate.
+    AggregateOnly,
+}
+
+/// Server-observed Flower record payload sizes for one SecAgg+ round.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct SecaggplusCommunication {
+    /// Measurement method used for the payload estimate.
+    pub measurement: String,
+    /// Whether transport framing and protocol headers are included.
+    pub transport_framing_included: bool,
+    /// Paired plain-FedAvg model payload estimate.
+    pub baseline_model_payload_bytes: u64,
+    /// Flower record bytes sent by the server during the secure workflow.
+    pub protocol_payload_bytes_sent: u64,
+    /// Flower record bytes received by the server during the secure workflow.
+    pub protocol_payload_bytes_received: u64,
+    /// Sum of sent and received Flower record bytes.
+    pub protocol_payload_bytes_total: u64,
+    /// Difference from the paired plain-model payload estimate.
+    pub payload_overhead_bytes: i64,
+    /// Ratio to the paired plain-model payload estimate.
+    pub payload_overhead_ratio: f64,
+}
+
+/// Aggregate-only SecAgg+ protocol metadata observable by the server.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct SecureAggregationMetrics {
+    /// Protocol label reported by the Flower workflow.
+    pub protocol: String,
+    /// Official Flower workflow implementation used by the run.
+    pub workflow: String,
+    /// Actual number of shares used for this round.
+    pub num_shares: u64,
+    /// Actual reconstruction threshold used for this round.
+    pub threshold: u64,
+    /// Number of clients sampled before the secure protocol began.
+    pub sampled_client_count: u64,
+    /// Number of masked vectors included in the recovered aggregate.
+    pub contributing_client_count: u64,
+    /// Sampled clients whose masked vectors did not contribute.
+    pub dropout_count: u64,
+    /// Server-observed application payload estimate.
+    pub communication: SecaggplusCommunication,
 }
 
 /// Derived detector metrics for one aggregation round.
@@ -75,11 +129,14 @@ pub struct DetectorMetrics {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct TimingBreakdown {
     /// Sum of complete per-client training wall times.
-    pub model_training: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model_training: Option<f64>,
     /// Simulator attack-injection time.
-    pub attack_injection: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attack_injection: Option<f64>,
     /// Sum of server validation evaluation wall times.
-    pub server_validation: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub server_validation: Option<f64>,
     /// End-to-end selected aggregation path wall time.
     pub aggregation_wall: f64,
     /// Global test-set evaluation time.
@@ -87,7 +144,8 @@ pub struct TimingBreakdown {
     /// Round wall time through client-decision emission.
     pub round_wall: f64,
     /// Python contiguous-array conversion time.
-    pub python_array_conversion: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub python_array_conversion: Option<f64>,
     /// Python input JSON serialization time for TDAW.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub python_input_json_serialization: Option<f64>,
@@ -127,6 +185,21 @@ pub struct TimingBreakdown {
     /// Total baseline aggregation path wall time.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub baseline_total_wall: Option<f64>,
+    /// SecAgg+ setup-stage wall time.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub secaggplus_setup: Option<f64>,
+    /// SecAgg+ key-sharing-stage wall time.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub secaggplus_share_keys: Option<f64>,
+    /// SecAgg+ masked-vector-collection wall time.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub secaggplus_collect_masked_vectors: Option<f64>,
+    /// SecAgg+ unmask-stage wall time.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub secaggplus_unmask: Option<f64>,
+    /// Total SecAgg+ workflow wall time.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub secaggplus_protocol: Option<f64>,
 }
 
 /// Public metric response assembled from version 2 JSONL events.
@@ -144,14 +217,22 @@ pub struct RoundMetric {
     pub aggregation_variant: Option<AggregationVariant>,
     /// Implementation backend that produced the aggregate.
     pub aggregation_backend: AggregationBackend,
+    /// Server observability declared by the aggregation path.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub observability: Option<AggregationObservability>,
     /// Detector metrics derived using simulator ground truth only for evaluation.
-    pub detector: DetectorMetrics,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detector: Option<DetectorMetrics>,
     /// Distance from the aggregate to the honest-only oracle mean.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub oracle_honest_mean_distance: Option<f64>,
     /// Named timing phases in milliseconds.
     pub timing_ms: TimingBreakdown,
     /// Paired model-payload communication estimate.
     pub approximate_communication_bytes: u64,
+    /// SecAgg+ protocol metadata, present only for aggregate-only rounds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub secure_aggregation: Option<SecureAggregationMetrics>,
 }
 
 /// Approved, scalar anomaly components for one client decision.

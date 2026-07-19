@@ -133,6 +133,39 @@
         "active_rounds": { "type": "integer", "minimum": 0 }
       }
     },
+    "secaggplus": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Flower SecAgg+ protocol parameters. This section is valid only for aggregate-only flower-secaggplus runs.",
+      "required": [
+        "num_shares",
+        "reconstruction_threshold",
+        "max_weight",
+        "clipping_range",
+        "quantization_range",
+        "modulus_range",
+        "timeout_seconds"
+      ],
+      "properties": {
+        "num_shares": {
+          "oneOf": [
+            { "type": "integer", "minimum": 3 },
+            { "type": "number", "exclusiveMinimum": 0, "maximum": 1 }
+          ]
+        },
+        "reconstruction_threshold": {
+          "oneOf": [
+            { "type": "integer", "minimum": 2 },
+            { "type": "number", "exclusiveMinimum": 0, "maximum": 1 }
+          ]
+        },
+        "max_weight": { "type": "number", "exclusiveMinimum": 0 },
+        "clipping_range": { "type": "number", "exclusiveMinimum": 0 },
+        "quantization_range": { "type": "integer", "minimum": 1 },
+        "modulus_range": { "type": "integer", "minimum": 2 },
+        "timeout_seconds": { "type": ["number", "null"], "exclusiveMinimum": 0 }
+      }
+    },
     "execution": {
       "type": "object",
       "additionalProperties": false,
@@ -147,5 +180,31 @@
         "emit_stdout_events": { "type": "boolean" }
       }
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "execution": {
+            "properties": { "mode": { "const": "flower-secaggplus" } },
+            "required": ["mode"]
+          }
+        },
+        "required": ["execution"]
+      },
+      "then": {
+        "required": ["secaggplus"],
+        "properties": {
+          "aggregation": {
+            "properties": {
+              "method": { "const": "fedavg" },
+              "server_validation": { "const": false },
+              "tdaw_variant": { "type": "null" }
+            }
+          }
+        }
+      },
+      "else": { "not": { "required": ["secaggplus"] } }
+    }
+  ]
 }
