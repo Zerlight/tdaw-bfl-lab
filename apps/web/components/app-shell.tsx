@@ -15,7 +15,7 @@ export function AppShell({
   return (
     <div className="min-h-screen">
       <header className="sticky top-0 z-40 border-b bg-background/95 backdrop-blur-sm">
-        <div className="mx-auto grid min-h-14 w-full max-w-[1600px] grid-cols-[1fr_auto] items-center gap-2 px-4 py-2 sm:flex sm:gap-3 sm:px-6 sm:py-0 lg:px-8">
+        <div className="mx-auto grid min-h-14 w-full max-w-7xl grid-cols-[1fr_auto] items-center gap-2 px-4 py-2 sm:flex sm:gap-3 sm:px-6 sm:py-0 lg:px-8">
           <Link
             className="flex w-fit items-center gap-2 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
             href="/"
@@ -58,7 +58,7 @@ export function AppShell({
           </div>
         </div>
       </header>
-      <main className="mx-auto flex w-full max-w-[1600px] flex-col gap-5 px-4 py-6 sm:px-6 lg:px-8">
+      <main className="mx-auto flex w-full max-w-7xl flex-col gap-5 px-4 py-6 sm:px-6 lg:px-8">
         {children}
       </main>
     </div>

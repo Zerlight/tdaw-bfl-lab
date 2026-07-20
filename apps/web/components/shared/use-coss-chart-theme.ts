@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useSyncExternalStore } from "react";
+import { useEffect, useState } from "react";
 
 const tokenNames = [
   "--chart-1",
@@ -8,48 +8,57 @@ const tokenNames = [
   "--chart-3",
   "--chart-4",
   "--chart-5",
-  "--chart-destructive",
-  "--chart-border",
-  "--chart-text",
+  "--destructive",
+  "--border",
+  "--muted-foreground",
 ] as const;
 
-function subscribe(onChange: () => void) {
-  const observer = new MutationObserver(onChange);
-  observer.observe(document.documentElement, {
-    attributeFilter: ["class", "style"],
-    attributes: true,
+function readChartTheme() {
+  const probe = document.createElement("span");
+  probe.style.cssText =
+    "position:fixed;visibility:hidden;pointer-events:none;width:0;height:0";
+  document.body.append(probe);
+
+  const context = document.createElement("canvas").getContext("2d");
+  if (!context) {
+    probe.remove();
+    throw new Error("Canvas 2D is required to resolve chart colors");
+  }
+
+  const values = tokenNames.map((token) => {
+    probe.style.color = `var(${token})`;
+    const color = getComputedStyle(probe).color;
+    context.clearRect(0, 0, 1, 1);
+    context.fillStyle = color;
+    context.fillRect(0, 0, 1, 1);
+    const [red, green, blue, alpha] = context.getImageData(0, 0, 1, 1).data;
+    return `rgba(${red}, ${green}, ${blue}, ${alpha / 255})`;
   });
-  return () => observer.disconnect();
-}
+  probe.remove();
 
-function browserSnapshot() {
-  const styles = getComputedStyle(document.documentElement);
-  const values = tokenNames.map((token) =>
-    styles.getPropertyValue(token).trim(),
-  );
-  return values.every(Boolean) ? values.join("\u001f") : "";
-}
-
-function serverSnapshot() {
-  return "";
+  const [chart1, chart2, chart3, chart4, chart5, destructive, border, text] =
+    values;
+  return {
+    border,
+    destructive,
+    series: [chart1, chart2, chart3, chart4, chart5] as const,
+    text,
+  };
 }
 
 export function useCossChartTheme() {
-  const snapshot = useSyncExternalStore(
-    subscribe,
-    browserSnapshot,
-    serverSnapshot,
-  );
+  const [theme, setTheme] = useState<ReturnType<typeof readChartTheme>>();
 
-  return useMemo(() => {
-    if (!snapshot) return undefined;
-    const [chart1, chart2, chart3, chart4, chart5, destructive, border, text] =
-      snapshot.split("\u001f");
-    return {
-      border,
-      destructive,
-      series: [chart1, chart2, chart3, chart4, chart5] as const,
-      text,
-    };
-  }, [snapshot]);
+  useEffect(() => {
+    const update = () => setTheme(readChartTheme());
+    update();
+    const observer = new MutationObserver(update);
+    observer.observe(document.documentElement, {
+      attributeFilter: ["class", "style"],
+      attributes: true,
+    });
+    return () => observer.disconnect();
+  }, []);
+
+  return theme;
 }
