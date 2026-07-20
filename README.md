@@ -160,6 +160,18 @@ credentials, dependency directories, caches, and build outputs. It preserves
 tracked changes, untracked source files, global tool installations, and unrelated
 Docker state.
 
+To delete only previous experiment records and artifacts, use:
+
+```bash
+mise run purge-experiments
+```
+
+This partial purge resets PostgreSQL experiment metadata and removes run
+artifacts, sweep outputs, final matrices, and per-run Flower control records. It
+preserves MNIST data, Flower credentials and identity state, dependencies, caches,
+and build outputs. Flower services are stopped so their preserved identity state
+and newly emptied run registry can be mounted cleanly on the next start.
+
 ## Documentation
 
 - [Project brief](docs/00-project-brief.md)

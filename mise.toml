@@ -48,6 +48,16 @@ run = [
   "git clean -dfX",
 ]
 
+[tasks.purge-experiments]
+description = "Delete prior experiment metadata and artifacts"
+confirm = { message = "Permanently delete prior experiment metadata, run artifacts, sweeps, and final matrices while preserving datasets, Flower identity, dependencies, caches, and builds?", default = "no" }
+run = [
+  "env TDAW_GIT_COMMIT=0000000000000000000000000000000000000000 TDAW_GIT_DIRTY=false docker compose -f deploy/flower/compose.yaml -f deploy/flower/compose.auth.yaml -f deploy/flower/compose.process.yaml down --remove-orphans",
+  "docker compose -f deploy/control/compose.yaml down --volumes --remove-orphans",
+  "rm -rf -- .data/runs .data/sweeps .data/final-matrices .data/flower/run-registry .data/flower/control .data/flower/process-experiment.request.json",
+  "mkdir -p \"$TDAW_DATA_DIR/runs\" \"$TDAW_DATA_DIR/flower/run-registry\" \"$TDAW_DATA_DIR/flower/control\"",
+]
+
 [tasks.test-api-integration]
 description = "Run isolated PostgreSQL control lifecycle integration tests"
 run = [

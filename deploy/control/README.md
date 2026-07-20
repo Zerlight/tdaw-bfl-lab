@@ -33,3 +33,8 @@ docker compose -f deploy/control/compose.yaml down
 To delete this volume together with every other generated project artifact and
 dependency, stop locally running project processes and use the confirmed
 repository-wide `mise run purge` task.
+
+Use `mise run purge-experiments` instead when only experiment metadata, run
+artifacts, sweep outputs, final matrices, and per-run Flower control records need
+to be reset. It preserves downloaded data, Flower identity state, dependencies,
+caches, and build outputs.
