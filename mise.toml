@@ -39,6 +39,15 @@ run = "docker compose -f deploy/control/compose.yaml up --detach --wait"
 description = "Stop the control database without deleting its named volume"
 run = "docker compose -f deploy/control/compose.yaml down"
 
+[tasks.purge]
+description = "Stop local services and delete all generated project state"
+confirm = { message = "Permanently delete Docker volumes and all ignored project files, including runs, MNIST data, credentials, dependencies, caches, and build outputs?", default = "no" }
+run = [
+  "env TDAW_GIT_COMMIT=0000000000000000000000000000000000000000 TDAW_GIT_DIRTY=false docker compose -f deploy/flower/compose.yaml -f deploy/flower/compose.auth.yaml -f deploy/flower/compose.process.yaml down --volumes --remove-orphans",
+  "docker compose -f deploy/control/compose.yaml down --volumes --remove-orphans",
+  "git clean -dfX",
+]
+
 [tasks.test-api-integration]
 description = "Run isolated PostgreSQL control lifecycle integration tests"
 run = [

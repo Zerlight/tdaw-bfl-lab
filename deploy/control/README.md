@@ -30,5 +30,6 @@ Stop PostgreSQL without deleting metadata:
 docker compose -f deploy/control/compose.yaml down
 ```
 
-Deleting the named volume is destructive and is intentionally not part of a mise
-task.
+To delete this volume together with every other generated project artifact and
+dependency, stop locally running project processes and use the confirmed
+repository-wide `mise run purge` task.

@@ -145,6 +145,21 @@ mise run web-lint
 mise run web-typecheck
 ```
 
+To return the checkout to a fresh-clone state, first stop any locally running API,
+dashboard, or experiment processes, then run:
+
+```bash
+mise run purge
+mise run bootstrap
+```
+
+`purge` asks for confirmation, stops the repository's Compose services, deletes
+their PostgreSQL and Flower volumes, and removes all Git-ignored project files.
+This includes experiment artifacts, downloaded MNIST data, generated Flower
+credentials, dependency directories, caches, and build outputs. It preserves
+tracked changes, untracked source files, global tool installations, and unrelated
+Docker state.
+
 ## Documentation
 
 - [Project brief](docs/00-project-brief.md)
