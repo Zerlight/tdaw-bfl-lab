@@ -1,6 +1,6 @@
 # Stack and version notes
 
-The versions in `mise.toml` and package manifests are a reproducible starting point generated in July 2026. Lockfiles should be generated on the target machine and committed.
+The versions in `mise.toml`, package manifests, and committed lockfiles are the reproducible July 2026 baseline. Regenerate lockfiles only through the relevant package manager and review dependency changes before committing them.
 
 ## Toolchain
 
@@ -19,7 +19,7 @@ The versions in `mise.toml` and package manifests are a reproducible starting po
 - The Phase 4 adapter follows the current Flower 1.32.x PyTorch quickstart and Deployment Runtime APIs; its focused equivalence test must pass before Compose is used as an experiment condition.
 - Flower's optional simulation engine uses Ray. This repository's equivalence harness does not require that extra, so Ray is absent from the locked runtime. If a later Ray-backed simulation is added, prefer Linux/macOS and use WSL2 on Windows unless the then-current Flower/Ray docs support the intended native setup. The recommended multi-container path uses Flower's Deployment Runtime.
 - Run the deployment comparison as long-lived Docker Compose infrastructure: one SuperLink and one explicitly configured SuperNode per logical client. The Phase 4 images use Flower 1.32.1/Python 3.13/Ubuntu 24.04 tags pinned to their multi-architecture manifest digests; see `deploy/flower/`.
-- Use explicit `subprocess` isolation for the workshop profile: the SuperLink and every SuperNode auto-start the app process in the same container environment. Phase 4 deliberately does not ship a full external `process` profile; if added later, measure it as a separate condition.
+- Use explicit `subprocess` isolation for the workshop profile: the SuperLink and every SuperNode auto-start the app process in the same container environment. The shipped optional external `process` profile adds one server SuperExec and one client SuperExec per SuperNode; provision, validate, capture, and report it as a separate deployment condition.
 - Flower's server-side node listing does not expose SuperNode `node-config`. Bind server-observed `Message.metadata.src_node_id` to a manifest partition out of band using TLS, one CLI-registered P-384 key per explicit SuperNode, and persistent SuperLink state. Store IDs as decimal strings in JSON, validate and convert once at the Python boundary, and reject unknown, duplicate, or remapped identities. Do not trust client-reported IDs, metrics, container names, or Compose ordinals.
 - Scope TDAW history by project `run_id` plus logical client ID. Record `flower_run_id` separately for orchestration reconciliation.
 - Give PostgreSQL credentials only to the Rust control API. It writes a server-only run-registry entry containing the ServerApp's explicit absolute artifact path; the SuperLink mounts the registry read-only and artifact root read-write, while training nodes mount neither. The control API submits/cancels runs against the existing SuperLink and never receives the Docker Engine socket.

@@ -2,7 +2,7 @@
 
 The first executable is a **local logical-client simulator**. It preserves client/server interfaces while running in one process and remains the scientific reference. The Flower `ClientApp`/`ServerApp` adapter under `src/tdaw_fl/flower/` supports two separate experiment modes: `flower-visible` reuses the Rust-backed visible-update aggregation path, while `flower-secaggplus` uses Flower's official `SecAggPlusWorkflow` as an aggregate-only FedAvg comparison.
 
-The Flower deployment is a long-lived Docker Compose federation compatible with OrbStack and Docker Engine: one pinned SuperLink plus five manifest-backed SuperNodes for the smoke topology. The default profile explicitly uses Flower `subprocess` isolation, so the SuperLink and every SuperNode auto-start a colocated SuperExec. The optional authenticated `process` profile externalizes one server SuperExec and one client SuperExec per SuperNode as a distinct deployment condition. Infrastructure containers persist across rounds and runs in both profiles.
+The Flower deployment is a long-lived Docker Compose federation compatible with OrbStack and Docker Engine: one pinned SuperLink plus 10 manifest-backed SuperNodes. Visible experiments select a prefix of 2 through 10 nodes, while SecAgg+ selects 3 through 10. The default profile explicitly uses Flower `subprocess` isolation, so the SuperLink and every SuperNode auto-start a colocated SuperExec. The optional authenticated `process` profile externalizes one server SuperExec and one client SuperExec per SuperNode as a distinct deployment condition. Infrastructure containers persist across rounds and runs in both profiles.
 
 All role-specific deployment images install the non-development application from the committed CPU-only `uv.lock`; only server-side images include the Rust aggregation extension, and the Ray simulation extra is intentionally absent. Before submission, the readiness CLI joins the selected checked-in topology with the materialized transport map, registered public keys and node IDs, resolved authenticated Compose configuration, and exact online node set.
 
@@ -17,9 +17,12 @@ The server maps each reply's observed Flower source node ID through an out-of-ba
 Training nodes never connect to PostgreSQL and never mount the run registry or server artifact directory. They receive the global model and run configuration through Flower. Visible mode returns model deltas, sample counts, and bounded metrics; SecAgg+ mode returns the full locally trained model and sample count through the secure protocol with an empty client metric record. The ServerApp alone consumes its explicit absolute artifact path from the read-only control-plane registry and emits JSONL events, summaries, and other run artifacts.
 
 ```bash
-uv sync --project apps/federation --all-groups
-uv run --project apps/federation maturin develop --manifest-path crates/tdaw-py/Cargo.toml
-uv run --project apps/federation tdaw-local --config configs/smoke.toml
+uv sync --project apps/federation --all-groups --locked
+uv run --project apps/federation --locked \
+  maturin develop --locked --manifest-path crates/tdaw-py/Cargo.toml
+uv run --project apps/federation --locked \
+  tdaw-local --config configs/smoke.toml \
+  --event-schema schemas/event.schema.json
 ```
 
 Run output is written under `.data/runs/` unless the config overrides it.
@@ -41,4 +44,4 @@ uv run --project apps/federation --locked pytest \
   apps/federation/tests/test_flower_secaggplus.py
 ```
 
-See [`deploy/flower/README.md`](../../deploy/flower/README.md) for the pinned images, five-node topology, Compose commands, authenticated node provisioning, readiness check, and filesystem boundary.
+See [`deploy/flower/README.md`](../../deploy/flower/README.md) for the pinned images, 10-node topology, Compose commands, authenticated node provisioning, readiness check, deployment evidence, and filesystem boundary.
