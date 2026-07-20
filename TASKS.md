@@ -42,7 +42,7 @@ Status markers: `[ ]` not started, `[-]` in progress, `[x]` complete. `P0`, `P1`
 - [x] Persist experiment configs, lifecycle revisions, artifact paths, execution identities, failures, and process exit status; keep summaries and events on disk.
 - [x] Spawn and stop one local simulator process safely without shell interpolation.
 - [x] Atomically write the server-only Flower run registration with a control-plane-derived artifact path and submit/cancel through a stub-tested long-lived-federation boundary without Docker Engine access or per-run containers.
-- [ ] Complete one live authenticated end-to-end Flower run through the control API.
+- [x] Complete one live authenticated end-to-end Flower run through the control API.
 - [x] Parse JSONL incrementally and expose bounded metrics/client-decision/sample/artifact endpoints.
 - [x] Initialize coss UI, review the generated component/license diff, and replace temporary primitives.
 - [x] Connect the dashboard to the API with SWR polling.
@@ -51,17 +51,17 @@ Status markers: `[ ]` not started, `[-]` in progress, `[x]` complete. `P0`, `P1`
 
 ## Priority P2 — strict/privacy comparison
 
-- [ ] Add and measure the optional full Flower `process`-isolation profile as a separate deployment condition.
+- [x] Add and measure the optional full Flower `process`-isolation profile as a separate deployment condition.
 - [x] Add a Flower SecAgg+ profile using the official workflow/mod example.
 - [x] Disable server-side per-client fingerprinting in SecAgg+ mode and label resulting metrics accordingly.
 - [x] Instrument SecAgg+ stage runtime and Flower record-payload overhead against a paired plain-model estimate.
-- [ ] Execute and report a paired authenticated Flower-visible/SecAgg+ deployment run.
+- [x] Execute and report a paired authenticated Flower-visible/SecAgg+ deployment run.
 - [x] Document, rather than solve, the cryptographic gap between secure aggregation and per-client Byzantine filtering.
 
 ## Priority P2 — workshop deliverables
 
-- [ ] Freeze a small experiment matrix and run at least three seeds per condition.
-- [ ] Produce plots with confidence intervals or clearly stated spread statistics.
-- [ ] Write limitations: MNIST simplicity, server root-data assumption, adaptive attacker limits, and lack of privacy in default mode.
-- [ ] Prepare the final report structure from `docs/10-research-report-outline.md`.
+- [x] Freeze a small experiment matrix and run at least three seeds per condition.
+- [x] Produce plots with confidence intervals or clearly stated spread statistics.
+- [x] Write limitations: MNIST simplicity, server root-data assumption, adaptive attacker limits, and lack of privacy in default mode.
+- [x] Prepare the final report structure from `docs/10-research-report-outline.md`.
 - [x] Select and add the repository-wide MIT License before publication.

@@ -23,11 +23,16 @@ The three `tdaw-*-signflip.toml` ablation configs use the same seed, workload, a
 
 The final matrix deliberately avoids another Cartesian sweep. It fixes one IID, 10-client,
 20-round on-off sign-flip workload and crosses FedAvg plus the same three TDAW variants with seeds
-`20260721`, `20260722`, and `20260723` (12 runs). `mise run run-final-matrix` materializes every
-seed/config pair beneath one exclusive timestamped directory and atomically checkpoints completed
-and failed cells after each run. If interrupted, pass the printed directory back with
-`--matrix-dir <path> --resume`; recorded failures remain in the checkpoint instead of being
-silently retried or dropped. Once all 12 cells complete, run
+`20260721`, `20260722`, and `20260723` (12 runs). The reference execution completed all 12 cells
+with zero failures at Git commit `ba301b469925b1192ea71a93c6dc08d4b179535d`; its
+experiment-source fingerprint is
+`1244683830a30ab1f58aff44e8b9ec078593fba5402a5ea445064a87e064b85d`, and generated results are
+committed under [`docs/results/final-temporal`](../docs/results/final-temporal/tables.md).
+
+`mise run run-final-matrix` materializes every seed/config pair beneath one exclusive timestamped
+directory and atomically checkpoints completed and failed cells after each run. If interrupted,
+pass the printed directory back with `--matrix-dir <path> --resume`; recorded failures remain in
+the checkpoint instead of being silently retried or dropped. Analyze a completed directory with
 `mise run analyze-final-matrix -- <matrix-directory>`. The analyzer re-verifies every artifact and
 event stream, enforces paired partitions/attackers and one shared Git commit, and emits CSV,
 Markdown, and SVG outputs with sample standard deviations and two-sided Student-t 95% confidence
@@ -36,6 +41,6 @@ affect the experiment. The runner requires that scope committed and clean at sta
 every case, records its deterministic tree fingerprint, and allows unrelated workspace changes to
 remain visible through the separate global dirty flag.
 
-`flower-secaggplus-smoke.toml` must remain a separate `fedavg` profile with `server_validation = false`. Its `secaggplus.num_shares` and `reconstruction_threshold` are explicit integer counts; proportional values are rejected so Python, Rust, and the UI agree before submission. The selected-client count and quantization range must leave strict headroom below the modulus, and the resolved manifest must keep every sample weight positive after quantization. Secure mode never enables TDAW or treats client-reported metrics as evidence.
+`flower-secaggplus-smoke.toml` must remain a separate `fedavg` profile with `server_validation = false`. Its `secaggplus.num_shares` and `reconstruction_threshold` are explicit integer counts; proportional values are rejected so Python, Rust, and the UI agree before submission. The selected-client count and quantization range must leave strict headroom below the modulus, and the resolved manifest must keep every sample weight positive after quantization. Secure mode never enables TDAW or treats client-reported metrics as evidence. The authenticated visible TDAW, paired visible FedAvg/SecAgg+, and external-process acceptances are recorded in [`docs/results/flower-deployment.md`](../docs/results/flower-deployment.md); they are one-round deployment checks, and SecAgg+ communication counts Flower record payloads with transport framing excluded rather than wire bytes.
 
-`mise run run-sweep` expands `configs/smoke.toml` into the paired `3 × 3` matrix of malicious fractions (`0`, `0.2`, `0.4`) and data levels (IID, Dirichlet `alpha = 1.0`, Dirichlet `alpha = 0.3`). It writes materialized per-case inputs and fully resolved runs plus checkpointed `summary.json` and `summary.csv` files under a timestamped `.data/sweeps/p1-coverage-*` directory. Each checkpoint file is replaced atomically, with JSON as the authority and CSV as its derived table. Each completed or failed child with a validated run directory also retains its captured `stdout.log` and `stderr.log`; the sweep root is reserved atomically and never overwritten.
+The earlier P1 coverage sweep is separate historical evidence, not part of the final temporal matrix. `mise run run-sweep` expands `configs/smoke.toml` into the paired `3 × 3` matrix of malicious fractions (`0`, `0.2`, `0.4`) and data levels (IID, Dirichlet `alpha = 1.0`, Dirichlet `alpha = 0.3`). It writes materialized per-case inputs and fully resolved runs plus checkpointed `summary.json` and `summary.csv` files under a timestamped `.data/sweeps/p1-coverage-*` directory. Each checkpoint file is replaced atomically, with JSON as the authority and CSV as its derived table. Each completed or failed child with a validated run directory also retains its captured `stdout.log` and `stderr.log`; the sweep root is reserved atomically and never overwritten.

@@ -556,5 +556,7 @@ def test_analysis_outputs_are_reviewable_csv_markdown_and_svg(tmp_path: Path) ->
     assert "Reproducibility warning" in (tmp_path / "tables.md").read_text(encoding="utf-8")
     assert "FedAvg has no trust state" in (tmp_path / "tables.md").read_text(encoding="utf-8")
     assert "## System cost" in (tmp_path / "tables.md").read_text(encoding="utf-8")
+    for csv_name in ("run-metrics.csv", "condition-summary.csv", "round-summary.csv"):
+        assert b"\r" not in (tmp_path / csv_name).read_bytes()
     ET.parse(tmp_path / "final-metrics.svg")
     ET.parse(tmp_path / "round-trajectories.svg")

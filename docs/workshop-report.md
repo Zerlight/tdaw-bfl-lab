@@ -1,9 +1,8 @@
 # Temporal-Difference Adaptive Weighting with Update Fingerprints
 
-> Draft status: experiment and analysis structure is frozen; all final numeric claims are
-> **pending** until the twelve runs in `configs/final-temporal-matrix.json` complete and
-> `scripts/analyze_final_matrix.py` verifies their artifacts. Do not replace a pending marker
-> with a hand-calculated value.
+The frozen matrix completed 12 of 12 runs with no failures. Every run artifact and event stream
+passed verification before the committed tables and plots in `docs/results/final-temporal` were
+generated.
 
 ## 1. Introduction
 
@@ -22,9 +21,11 @@ observability, and systems trade-offs. Historical detection, fingerprints, adapt
 and server validation are not claimed as individually new, nor is the result a general
 Byzantine-robust protocol or privacy guarantee.
 
-**Pending result statement.** After analysis, state whether temporal EMA improves over
-fingerprint-only weighting and whether innovation/hysteresis adds a further benefit. Name the
-measured setting in the sentence; do not generalize beyond it.
+In the configured IID, 20-round, on-off sign-flip setting, temporal EMA did not improve over
+current-round fingerprint weighting: their final accuracies were effectively unchanged, while
+EMA assigned more active-round weight to attackers and remained depressed during benign rounds.
+Adding innovation/hysteresis reduced attacker weight relative to EMA, but did not beat
+fingerprint-only weighting on utility, malicious weight mass, or oracle distance.
 
 ## 2. Background and related work
 
@@ -142,59 +143,125 @@ Reproduction commands:
 
 ```bash
 mise run run-final-matrix
-mise run analyze-final-matrix -- <matrix-directory>
+mise run analyze-final-matrix -- <matrix-directory> --output-dir docs/results/final-temporal
 ```
 
-**Pending provenance:** Git commit, dependency/runtime versions, partition hashes, malicious-client
-IDs, successful run count, and failed run count will be copied from the verified analysis output.
+The matrix ran from Git commit `ba301b469925b1192ea71a93c6dc08d4b179535d`. The global
+worktree was dirty because `apps/web/next-env.d.ts` contained an unrelated pre-existing change,
+but the runner verified the declared experiment-source scope as clean before and after every case;
+its Git-tree SHA-256 was
+`1244683830a30ab1f58aff44e8b9ec078593fba5402a5ea445064a87e064b85d`. All twelve runs used
+Python 3.13.14, Flower 1.32.1, NumPy 2.5.1, PyTorch 2.13.0, torchvision 0.28.0, and the 0.1.0
+TDAW packages on macOS 15.7.4 arm64.
+
+The partition-manifest SHA-256 values for seeds 20260721, 20260722, and 20260723 were respectively
+`8481ae6ebfaf3d9a3e73c46cd88f9790225fda03fd486ca1564abd6995d5d9b1`,
+`7395335244bf0c92f00a8288014ff116828c7c49266ad431abb4f2c3a607746a`, and
+`3dd333462a5bfcb8ba492c25a8cfa90ae4335a31e09cfcaeb6a23301e6bd5508`. The corresponding
+visible-research attacker assignments were clients 00/05, 07/08, and 07/08. The analyzer verified
+that every condition within a seed used the same partition and attacker assignment. It accepted
+12 completed runs and observed zero failed or diverged runs.
 
 ## 7. Results
 
-All entries below are pending. The generated `analysis/tables.md`, CSV files, and SVG plots are the
-only permitted source of final numbers.
+The complete generated analysis is in
+[`docs/results/final-temporal/tables.md`](results/final-temporal/tables.md), with per-run,
+per-condition, and per-round values in the adjacent CSV files. Each interval below is a two-sided
+95% Student-t confidence interval across three seeds (`df = 2`), not a hypothesis test.
 
 ### 7.1 Temporal ablation
 
-| Condition | Final accuracy | Mean active malicious weight mass | Mean FPR | Oracle distance |
-|---|---:|---:|---:|---:|
-| FedAvg | **Pending** | **Pending** | **Pending** | **Pending** |
-| Fingerprint only | **Pending** | **Pending** | **Pending** | **Pending** |
-| Temporal EMA | **Pending** | **Pending** | **Pending** | **Pending** |
-| Full hysteresis | **Pending** | **Pending** | **Pending** | **Pending** |
+Each cell is mean ± sample standard deviation [95% Student-t confidence interval].
 
-**Pending interpretation:** compare paired condition means and uncertainty without treating
-overlapping or non-overlapping intervals as a standalone hypothesis test. Report every failed or
-diverged run before interpreting condition differences.
+| Condition | Final accuracy | Mean test accuracy | Active malicious weight mass | Mean FPR | Oracle distance |
+|---|---:|---:|---:|---:|---:|
+| FedAvg | 0.7952 ± 0.0315 [0.7170, 0.8734] | 0.7355 ± 0.0207 [0.6841, 0.7869] | 0.2000 ± 0.0000 [0.2000, 0.2000] | 0.0000 ± 0.0000 [0.0000, 0.0000] | 0.2229 ± 0.0011 [0.2203, 0.2255] |
+| Fingerprint only | 0.8854 ± 0.0035 [0.8768, 0.8941] | 0.8173 ± 0.0056 [0.8034, 0.8312] | 0.0018 ± 0.0003 [0.0012, 0.0025] | 0.0000 ± 0.0000 [0.0000, 0.0000] | 0.0012 ± 0.0005 [0.0000, 0.0024] |
+| Temporal EMA | 0.8853 ± 0.0032 [0.8774, 0.8932] | 0.8172 ± 0.0056 [0.8034, 0.8310] | 0.0034 ± 0.0005 [0.0021, 0.0048] | 0.0000 ± 0.0000 [0.0000, 0.0000] | 0.0038 ± 0.0005 [0.0026, 0.0049] |
+| Full hysteresis | 0.8852 ± 0.0030 [0.8778, 0.8926] | 0.8172 ± 0.0056 [0.8034, 0.8310] | 0.0022 ± 0.0004 [0.0012, 0.0032] | 0.0000 ± 0.0000 [0.0000, 0.0000] | 0.0044 ± 0.0005 [0.0032, 0.0055] |
+
+FedAvg's FPR value is bookkeeping for an accept-all baseline, not detector evidence.
+The [final-metric plot](results/final-temporal/final-metrics.svg) shows the final-accuracy and
+active-round malicious-mass confidence intervals.
+
+All three TDAW conditions finished near 0.885 accuracy, compared with 0.795 for FedAvg, and
+reduced active malicious weight mass from 0.200 to between 0.0018 and 0.0034 without an observed
+honest client crossing the configured low-weight threshold. Within the TDAW ablation, EMA
+increased active malicious weight mass from 0.0018 to 0.0034 and oracle distance from 0.0012 to
+0.0038, with no meaningful utility gain. Full hysteresis reduced malicious weight mass from EMA's
+0.0034 to 0.0022, again without changing utility, but its 0.0044 oracle distance was the largest
+of the three TDAW conditions. With only three paired seeds, these descriptive intervals do not
+support fine-grained significance claims.
 
 ### 7.2 Trust dynamics
 
-**Pending:** insert or link `analysis/round-trajectories.svg`. Describe trust at attack onset and
-through inactive recovery rounds. Do not infer fast punishment or slow recovery merely from the
-configured coefficients; require the observed trajectories.
+The [round trajectories](results/final-temporal/round-trajectories.svg) show the alternating
+two-active/two-inactive schedule. At the first attack onset in round 3, mean attacker trust fell to
+0.082 for fingerprint-only, 0.663 for EMA, and 0.434 for full hysteresis. Fingerprint-only trust
+returned to 1.000 in round 5; EMA and full recovered only to 0.637 and 0.535. Across all active
+rounds, mean trust was 0.161, 0.553, and 0.300 respectively; across inactive rounds it was 0.993,
+0.669, and 0.570. Thus memory produced slower punishment than current-round scoring and carried
+the penalty into benign periods. Fingerprint-only has no recovery state: its return to 1.000 was
+an immediate current-round recomputation. Hysteresis punished worsening anomalies more strongly
+than EMA, but its smaller recovery bonus prolonged the benign-period penalty. Per-round anomaly
+weighting still kept active-round attacker mass close to zero for all three variants.
 
 ### 7.3 Systems cost
 
-**Pending:** report aggregation wall time separately from training, validation, bridge conversion,
-and total round time. Overlapping wall totals must not be stacked or summed with phases they contain.
+Mean round wall time was 463.70 ms for FedAvg, 569.31 ms for fingerprint-only, 559.89 ms for EMA,
+and 562.97 ms for full hysteresis. Mean client-training time was 278.66, 282.17, 277.21, and
+278.06 ms; mean server-validation time was 122.17, 122.88, 120.28, and 121.61 ms. TDAW aggregation
+wall time was 99.55, 99.05, and 99.93 ms, of which the Python/Rust bridge occupied 99.43, 98.96,
+and 99.83 ms and the measured Rust algorithm phases summed to 88.09, 87.68, and 88.25 ms. The
+FedAvg aggregation wall was 0.43 ms and its baseline subroutine total was 0.34 ms; bridge and Rust
+phase values are inapplicable and therefore omitted. These overlapping wall intervals must not be
+summed. On this small MLP, all three TDAW variants had higher mean round wall time than FedAvg.
 
 ### 7.4 Results outside the frozen matrix
 
 Earlier smoke and P1 coverage results establish contract execution only and are not substitutes
-for the final three-seed ablation. Flower-visible and SecAgg+ deployment measurements, non-IID
-false-positive behavior, and other attack families must be labeled as separate evidence if added.
+for the final three-seed ablation. The separate authenticated deployment record is
+[`docs/results/flower-deployment.md`](results/flower-deployment.md).
+
+The default six-service subprocess profile completed visible TDAW, visible FedAvg, and
+aggregate-only SecAgg+ submissions through the Rust control API. The one-round visible TDAW run
+finished at 0.197 accuracy and assigned 0.0552 normalized weight to the configured attacker versus
+0.2362 to each honest client. The paired visible FedAvg and SecAgg+ runs both finished at 0.094
+accuracy. SecAgg+ took 39.36 s round wall versus 9.26 s for visible FedAvg (4.25 times), and its
+serialized Flower record payload was 0.746% above the plain-model estimate. That payload count
+excludes transport framing and is not a wire-byte measurement. SecAgg+ exposed no client
+decisions or private attacker identities.
+
+The optional external-process profile also passed an authenticated visible FedAvg acceptance run
+across 12 services. Its warm/incremental image build, service startup, and readiness intervals were
+26.98 s, 18.35 s, and 1.28 s, and its one-round experiment duration was 12.40 s. The sanitized
+capture records fleet TLS, SuperNode public-key authentication, AppIO TLS/HMAC, exact image IDs,
+and unbounded host-default resource limits. These one-round local checks establish deployment and
+artifact compatibility, not temporal efficacy, privacy, or a general performance comparison.
 
 ## 8. Discussion
 
-**Pending:** explain where temporal state helped, did not help, or imposed a recovery cost. Relate
-changes in model utility to malicious weight mass, FPR, oracle distance, and trust trajectories
-rather than selecting a single favorable metric. Discuss whether measured Rust algorithm time is
-material relative to MNIST training and server validation, while avoiding performance claims for
-larger models.
+The dominant result is the effectiveness of current-round fingerprints in this attack setting,
+not a benefit from temporal memory. Fingerprint-only weighting already drove active attacker mass
+below 0.2% while preserving all honest clients under the configured decision threshold. EMA
+smoothed trust in both directions: it punished active attackers less sharply, reduced their
+benign-round contribution for longer, and produced a larger oracle distance without improving
+accuracy. Full hysteresis corrected part of EMA's weak active-round punishment, but its slower
+recovery retained an inactive-round cost and it did not outperform fingerprint-only weighting.
+The zero measured FPR is encouraging but applies only to this IID workload and threshold.
 
-The observability comparison is conceptual unless paired deployment artifacts are available.
-Visible updates enable explainable per-client decisions but expose information; SecAgg+ conceals
-individual updates but removes the evidence needed for the current TDAW design. Neither mode alone
-solves both robustness and privacy.
+The roughly 88 ms measured Rust phase total was material on a workshop-scale MLP, whose training
+and validation calls averaged roughly 278 ms and 122 ms per round. Nearly the entire TDAW
+aggregation interval was inside the bridge call, so array conversion itself was not the dominant
+cost; the algorithmic work was. This is a useful systems observation for the present parameter
+count, not a scaling claim for larger models or accelerators.
+
+The paired deployment makes the observability trade-off concrete. Visible updates enabled
+explainable per-client decisions but exposed individual deltas to server application code.
+SecAgg+ concealed individual updates and consequently removed the evidence required by the
+current TDAW design, while adding substantial protocol latency in the one-round local check.
+Neither mode alone provides both per-client robust filtering and update privacy; solving that
+combination requires a different protocol and threat analysis.
 
 ## 9. Limitations and future work
 
@@ -257,8 +324,18 @@ boundaries should remain visible in the abstract, results, and conclusion.
 
 ## 10. Conclusion
 
-**Pending:** answer only the frozen research question. State whether memory and innovation changed
-the measured utility/robustness trade-off, give the direction and uncertainty of the primary
-metrics, and name important countervailing effects such as honest-client FPR or slow recovery.
-Conclude with the explicit boundary that visible-update filtering is not privacy-preserving and
-that the result is empirical, workshop-scale, and attack-specific.
+In the frozen IID on-off sign-flip experiment, current-round fingerprint weighting improved mean
+final accuracy from 0.7952 ± 0.0315 for FedAvg to 0.8854 ± 0.0035 and reduced active malicious
+weight mass from 0.2000 to 0.0018 ± 0.0003, with no observed honest client crossing the configured
+low-weight threshold. Adding EMA memory did not improve that trade-off: accuracy remained
+0.8853 ± 0.0032, malicious mass rose
+to 0.0034 ± 0.0005, and trust recovered more slowly during inactive rounds. Innovation/hysteresis
+reduced malicious mass relative to EMA, to 0.0022 ± 0.0004, but did not improve utility or oracle
+distance relative to fingerprint-only weighting and retained the recovery cost.
+
+These are means and sample standard deviations across three seeds; the accompanying Student-t
+intervals are descriptive and wide enough to rule out fine-grained ranking. The result is
+empirical, workshop-scale, IID, and specific to one configured attack schedule. TDAW's visible
+update filtering is not privacy-preserving, and the separate SecAgg+ acceptance run does not
+implement TDAW under encryption. The most defensible next step is therefore a preregistered
+non-IID/adaptive-attack replication before adding further temporal machinery.

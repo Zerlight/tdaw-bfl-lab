@@ -114,7 +114,7 @@ Tasks:
 8. Use Flower `subprocess` isolation by default. Treat a full `process` profile with one external server-side SuperExec and one external client-side SuperExec per SuperNode as an optional, separately measured deployment condition.
 9. Resolve server-observed `Message.metadata.src_node_id` through the run's deployment/partition mapping, reject unknown/duplicate/remapped identities, and scope TDAW history by project `run_id`.
 
-Implementation status (July 2026): the visible-update adapter, shared runtime, synthetic equivalence proof, in-process Flower smoke, and default five-SuperNode `subprocess` Compose profile are implemented. The CPU-only images install from the committed lock, all six services become healthy, and a tested readiness boundary validates the authenticated manifest/key/node/Compose join. The repository and Flower app now declare MIT consistently, and `flwr build --app apps/federation` produces a valid format-1 FAB. The optional external `process` profile is deferred because it is a separate measured condition. The authenticated end-to-end run remains a Phase 5 control-plane acceptance check because only that boundary may create the run registration and submit the FAB.
+Implementation status (July 2026): the visible-update adapter, shared runtime, synthetic equivalence proof, in-process Flower smoke, and default five-SuperNode `subprocess` Compose profile are implemented. The CPU-only images install from the committed lock, all six default services become healthy, and a tested readiness boundary validates the authenticated manifest/key/node/Compose join. The repository and Flower app declare MIT consistently, and `flwr build --app apps/federation` produces a valid format-1 FAB. The separately measured external `process` profile adds one server-side and five client-side SuperExecs for a 12-service deployment with AppIO TLS and HMAC authentication. Authenticated visible TDAW and FedAvg runs completed through the control API under default `subprocess` isolation, and visible FedAvg completed under external `process` isolation; image, topology, readiness, and timing evidence is recorded in `docs/results/flower-deployment.md`.
 
 Acceptance:
 
@@ -145,7 +145,7 @@ Tasks:
 - reconcile orphaned processes/runs on startup;
 - implement metrics/client/sample endpoints.
 
-Implementation status (July 2026): PostgreSQL migrations, loopback-only Compose service, durable compare-and-set lifecycle, explicit-argument local supervision, executable/argument/birth-time-verified artifact-scoped orphan stop requests, server-only Flower registration, submit/cancel/status reconciliation with durable start compensation and retained live retries, and safe filesystem artifact projections are implemented. Isolated SQLx tests cover restart durability and constraints; API integration tests use a stub process and stub Flower boundary, including persisted and initially untracked cancellation retries. The dashboard remains disconnected. A live authenticated Flower run is still a deployment acceptance check.
+Implementation status (July 2026): PostgreSQL migrations, loopback-only Compose service, durable compare-and-set lifecycle, explicit-argument local supervision, executable/argument/birth-time-verified artifact-scoped orphan stop requests, server-only Flower registration, submit/cancel/status reconciliation with durable start compensation and retained live retries, and safe filesystem artifact projections are implemented. Isolated SQLx tests cover restart durability and constraints; API integration tests use a stub process and stub Flower boundary, including persisted and initially untracked cancellation retries. The API-backed dashboard consumes the validated contract, and live authenticated visible TDAW, visible FedAvg, SecAgg+ FedAvg, and external-process submissions complete with verified artifacts and API projections.
 
 Acceptance:
 
@@ -201,7 +201,7 @@ Tasks:
 - measure protocol runtime and communication overhead;
 - document the incompatibility clearly in UI and report.
 
-Implementation status (July 2026): the combined Flower application dispatches registered `flower-secaggplus` runs through the official `SecAggPlusWorkflow`/`secaggplus_mod` contract while preserving the shared MNIST model, data, training, and attack functions. Aggregate-only artifacts omit client decisions, detector/oracle evidence, and TDAW calls; they record protocol stage walls and server-observed Flower record payload estimates. A live authenticated paired run remains an experiment/deployment acceptance check.
+Implementation status (July 2026): the combined Flower application dispatches registered `flower-secaggplus` runs through the official `SecAggPlusWorkflow`/`secaggplus_mod` contract while preserving the shared MNIST model, data, training, and attack functions. Aggregate-only artifacts omit client decisions, detector/oracle evidence, and TDAW calls; they record protocol stage walls and server-observed Flower record payload estimates. A paired authenticated visible FedAvg/SecAgg+ run completed on the five-node federation. It is a one-round deployment/observability check, not a temporal result; its communication figures exclude transport framing and must not be presented as wire bytes. Exact evidence is in `docs/results/flower-deployment.md`.
 
 Acceptance:
 
@@ -224,6 +224,14 @@ Tasks:
 - generate analysis tables/plots from summary files;
 - write results and limitations;
 - archive exact environment and Git commit.
+
+Implementation status (July 2026): the frozen IID on-off sign-flip matrix completed all 12
+FedAvg/fingerprint-only/EMA/full cells with zero failures at Git commit
+`ba301b469925b1192ea71a93c6dc08d4b179535d`. The verified experiment-source fingerprint is
+`1244683830a30ab1f58aff44e8b9ec078593fba5402a5ea445064a87e064b85d`; generated CSV, Markdown,
+and SVG outputs with sample standard deviations and three-seed Student-t confidence intervals are
+committed under `docs/results/final-temporal`. The earlier nine-case P1 coverage sweep remains
+separate historical evidence.
 
 Acceptance:
 

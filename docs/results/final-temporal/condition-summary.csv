@@ -1,0 +1,56 @@
+condition_id,condition_label,aggregation_method,aggregation_variant,metric,n,mean,sample_sd,ci95_low,ci95_high
+fedavg,FedAvg,fedavg,,final_accuracy,3,0.7952222222222222,0.031482505429970886,0.7170153432203058,0.8734291012241385
+fedavg,FedAvg,fedavg,,best_accuracy,3,0.8314444444444445,0.0030061665018819308,0.8239767128690382,0.8389121760198509
+fedavg,FedAvg,fedavg,,mean_test_accuracy,3,0.7355,0.020673298667067595,0.6841446791529282,0.7868553208470719
+fedavg,FedAvg,fedavg,,mean_active_malicious_weight_mass,3,0.20000000000000004,0.0,0.20000000000000004,0.20000000000000004
+fedavg,FedAvg,fedavg,,mean_fpr,3,0.0,0.0,0.0,0.0
+fedavg,FedAvg,fedavg,,mean_oracle_honest_mean_distance,3,0.22289726984700112,0.0010615281716124204,0.22026028768371417,0.22553425201028807
+fedavg,FedAvg,fedavg,,mean_active_attacker_trust,3,1.0,0.0,1.0,1.0
+fedavg,FedAvg,fedavg,,mean_inactive_attacker_trust,3,1.0,0.0,1.0,1.0
+fedavg,FedAvg,fedavg,,mean_aggregation_wall_ms,3,0.43263888801448047,0.01523666513759897,0.39478891354343587,0.4704888624855251
+fedavg,FedAvg,fedavg,,mean_model_training_ms,3,278.66457162308507,5.018147198074862,266.19880292476427,291.13034032140587
+fedavg,FedAvg,fedavg,,mean_server_validation_ms,3,122.17385278005774,2.8220694344173003,115.16344367258016,129.18426188753534
+fedavg,FedAvg,fedavg,,mean_round_wall_ms,3,463.7044722000913,8.911724936173494,441.5665202085643,485.84242419161825
+fingerprint-only,Fingerprint only,tdaw,fingerprint_only,final_accuracy,3,0.8854444444444445,0.003469443332443528,0.8768258694232166,0.8940630194656723
+fingerprint-only,Fingerprint only,tdaw,fingerprint_only,best_accuracy,3,0.8854444444444445,0.003469443332443528,0.8768258694232166,0.8940630194656723
+fingerprint-only,Fingerprint only,tdaw,fingerprint_only,mean_test_accuracy,3,0.8172833333333333,0.0055902444788517094,0.8033963962049914,0.8311702704616751
+fingerprint-only,Fingerprint only,tdaw,fingerprint_only,mean_active_malicious_weight_mass,3,0.001845918088022483,0.0002518693546246315,0.001220239925741688,0.0024715962503032776
+fingerprint-only,Fingerprint only,tdaw,fingerprint_only,mean_fpr,3,0.0,0.0,0.0,0.0
+fingerprint-only,Fingerprint only,tdaw,fingerprint_only,mean_oracle_honest_mean_distance,3,0.00118858182721242,0.0004745594054464431,9.710911632761264e-06,0.0023674527427920786
+fingerprint-only,Fingerprint only,tdaw,fingerprint_only,mean_active_attacker_trust,3,0.16079888665593242,0.006582649328460557,0.1444466792152606,0.17715109409660423
+fingerprint-only,Fingerprint only,tdaw,fingerprint_only,mean_inactive_attacker_trust,3,0.9929414794244362,0.012225716263146775,0.9625711166008518,1.0233118422480205
+fingerprint-only,Fingerprint only,tdaw,fingerprint_only,mean_aggregation_wall_ms,3,99.55042146223907,1.347624747128335,96.20273600648368,102.89810691799447
+fingerprint-only,Fingerprint only,tdaw,fingerprint_only,mean_model_training_ms,3,282.16496682337794,9.710950386061187,258.0416287515197,306.2883048952362
+fingerprint-only,Fingerprint only,tdaw,fingerprint_only,mean_server_validation_ms,3,122.88485954826076,4.7191859157655776,111.1617518457056,134.60796725081593
+fingerprint-only,Fingerprint only,tdaw,fingerprint_only,mean_round_wall_ms,3,569.3125722386563,16.93454726640829,527.244824741171,611.3803197361417
+temporal-ema,Temporal EMA,tdaw,temporal_ema,final_accuracy,3,0.8853333333333334,0.00317979733805649,0.8774342788498469,0.8932323878168199
+temporal-ema,Temporal EMA,tdaw,temporal_ema,best_accuracy,3,0.8853333333333334,0.00317979733805649,0.8774342788498469,0.8932323878168199
+temporal-ema,Temporal EMA,tdaw,temporal_ema,mean_test_accuracy,3,0.8172277777777778,0.005553610770714241,0.8034318438253448,0.8310237117302107
+temporal-ema,Temporal EMA,tdaw,temporal_ema,mean_active_malicious_weight_mass,3,0.003444385887777469,0.0005434279731170772,0.0020944359660865245,0.004794335809468414
+temporal-ema,Temporal EMA,tdaw,temporal_ema,mean_fpr,3,0.0,0.0,0.0,0.0
+temporal-ema,Temporal EMA,tdaw,temporal_ema,mean_oracle_honest_mean_distance,3,0.003770654684880833,0.0004674133812275705,0.002609535477553024,0.0049317738922086424
+temporal-ema,Temporal EMA,tdaw,temporal_ema,mean_active_attacker_trust,3,0.5526436677439116,0.0021795763343754114,0.5472292999758475,0.5580580355119757
+temporal-ema,Temporal EMA,tdaw,temporal_ema,mean_inactive_attacker_trust,3,0.6689330600592474,0.004316447015617792,0.6582104112465758,0.679655708871919
+temporal-ema,Temporal EMA,tdaw,temporal_ema,mean_aggregation_wall_ms,3,99.04518398495081,0.4346611030553733,97.96542594697935,100.12494202292227
+temporal-ema,Temporal EMA,tdaw,temporal_ema,mean_model_training_ms,3,277.205241463768,10.053653707573346,252.2305811469673,302.17990178056874
+temporal-ema,Temporal EMA,tdaw,temporal_ema,mean_server_validation_ms,3,120.28425757307559,4.175163919615124,109.91257542723028,130.6559397189209
+temporal-ema,Temporal EMA,tdaw,temporal_ema,mean_round_wall_ms,3,559.8927847129138,16.817524738944577,518.1157372890364,601.6698321367912
+full-hysteresis,Full hysteresis,tdaw,full,final_accuracy,3,0.8852222222222222,0.0029876288132775265,0.8778005408181685,0.892643903626276
+full-hysteresis,Full hysteresis,tdaw,full,best_accuracy,3,0.8852222222222222,0.0029876288132775265,0.8778005408181685,0.892643903626276
+full-hysteresis,Full hysteresis,tdaw,full,mean_test_accuracy,3,0.8171833333333334,0.005567489959078911,0.8033529215656741,0.8310137451009927
+full-hysteresis,Full hysteresis,tdaw,full,mean_active_malicious_weight_mass,3,0.002206847612609465,0.0004121515354462199,0.001183006440413203,0.003230688784805727
+full-hysteresis,Full hysteresis,tdaw,full,mean_fpr,3,0.0,0.0,0.0,0.0
+full-hysteresis,Full hysteresis,tdaw,full,mean_oracle_honest_mean_distance,3,0.004362425035459148,0.00047333765118359505,0.003186589125718436,0.005538260945199861
+full-hysteresis,Full hysteresis,tdaw,full,mean_active_attacker_trust,3,0.3004050525265621,0.002671258038363904,0.2937692796953965,0.30704082535772764
+full-hysteresis,Full hysteresis,tdaw,full,mean_inactive_attacker_trust,3,0.5699530331535688,0.004050800766677654,0.5598902862058993,0.5800157801012383
+full-hysteresis,Full hysteresis,tdaw,full,mean_aggregation_wall_ms,3,99.93123959866352,1.0388577423437053,97.35057390366667,102.51190529366038
+full-hysteresis,Full hysteresis,tdaw,full,mean_model_training_ms,3,278.05573658357997,11.415859665082124,249.69716907643348,306.4143040907265
+full-hysteresis,Full hysteresis,tdaw,full,mean_server_validation_ms,3,121.61289163050242,5.4140979259264075,108.16352679709358,135.06225646391124
+full-hysteresis,Full hysteresis,tdaw,full,mean_round_wall_ms,3,562.9717687009057,20.115985386933307,513.0008907903268,612.9426466114846
+fedavg,FedAvg,fedavg,,mean_baseline_total_wall_ms,3,0.34372440810936195,0.03749942342710596,0.25057067620169093,0.43687814001703296
+fingerprint-only,Fingerprint only,tdaw,fingerprint_only,mean_bridge_total_wall_ms,3,99.43289806639466,1.3228003666633699,96.14687979032544,102.71891634246387
+fingerprint-only,Fingerprint only,tdaw,fingerprint_only,mean_rust_algorithm_phase_sum_ms,3,88.0921,1.0713310144395147,85.43076622516298,90.75343377483702
+temporal-ema,Temporal EMA,tdaw,temporal_ema,mean_bridge_total_wall_ms,3,98.96058610562856,0.43321465212747506,97.88442125095543,100.0367509603017
+temporal-ema,Temporal EMA,tdaw,temporal_ema,mean_rust_algorithm_phase_sum_ms,3,87.68286666666665,0.45748138031326446,86.54641991736415,88.81931341596916
+full-hysteresis,Full hysteresis,tdaw,full,mean_bridge_total_wall_ms,3,99.82826042299469,1.0312253451915667,97.26655465359522,102.38996619239416
+full-hysteresis,Full hysteresis,tdaw,full,mean_rust_algorithm_phase_sum_ms,3,88.25201666666668,0.7788730726718766,86.31718869410285,90.1868446392305
