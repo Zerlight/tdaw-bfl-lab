@@ -28,6 +28,11 @@
     }
   },
   "$defs": {
+    "flower_run_id": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$",
+      "description": "Canonical decimal Flower run ID. A string preserves exact uint64 values in JavaScript consumers."
+    },
     "tdaw_variant": {
       "type": ["string", "null"],
       "enum": ["full", "fingerprint_only", "temporal_ema", null]
@@ -213,6 +218,7 @@
         "partition_manifest_hash": { "type": "string" },
         "data_loading_ms": { "type": "number", "minimum": 0 },
         "runtime": { "type": "object" },
+        "flower_run_id": { "$ref": "#/$defs/flower_run_id" },
         "observability": { "enum": ["individual_updates", "aggregate_only"] },
         "secure_aggregation": { "$ref": "#/$defs/secaggplus_configuration" }
       },
@@ -241,6 +247,15 @@
             "properties": { "observability": { "const": "individual_updates" } },
             "not": { "required": ["secure_aggregation"] }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "mode": { "enum": ["flower-visible", "flower-secaggplus"] }
+            },
+            "required": ["mode"]
+          },
+          "then": { "required": ["flower_run_id"] }
         }
       ]
     },
@@ -311,7 +326,18 @@
         "accepted": { "type": "boolean" },
         "reason_codes": { "type": "array", "items": { "type": "string" } },
         "fingerprint": { "type": ["object", "null"], "additionalProperties": true },
-        "component_scores": { "type": "object", "additionalProperties": true },
+        "component_scores": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["norm", "direction", "sign", "temporal", "validation"],
+          "properties": {
+            "norm": { "type": "number", "minimum": 0, "maximum": 1 },
+            "direction": { "type": "number", "minimum": 0, "maximum": 1 },
+            "sign": { "type": "number", "minimum": 0, "maximum": 1 },
+            "temporal": { "type": "number", "minimum": 0, "maximum": 1 },
+            "validation": { "type": "number", "minimum": 0, "maximum": 1 }
+          }
+        },
         "anomaly_score": { "type": "number", "minimum": 0, "maximum": 1 },
         "anomaly_innovation": { "type": "number" },
         "trust": { "type": "number", "minimum": 0, "maximum": 1 },

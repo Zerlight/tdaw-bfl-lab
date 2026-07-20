@@ -1,4 +1,4 @@
-"""Validate an authenticated Flower-visible deployment before run submission."""
+"""Validate an authenticated Flower deployment before run submission."""
 
 from __future__ import annotations
 
@@ -10,15 +10,20 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import cast
 
+from .deployment_compose_policy import (
+    NUM_PARTITIONS,
+    SERVER_SUPEREXEC_SERVICE,
+    DeploymentReadinessError,
+    validate_compose,
+)
+
 SCHEMA_VERSION = "1.0.0"
 FLOWER_VERSION = "1.32.1"
-TOPOLOGY_MANIFEST = "deploy/flower/topology.json"
-NUM_PARTITIONS = 5
+TOPOLOGY_MANIFESTS = {
+    "subprocess": "deploy/flower/topology.json",
+    "process": "deploy/flower/topology.process.json",
+}
 MAX_U64 = 2**64 - 1
-
-
-class DeploymentReadinessError(ValueError):
-    """Raised when deployment inputs do not describe one ready federation."""
 
 
 def validate_deployment_readiness(
@@ -31,26 +36,29 @@ def validate_deployment_readiness(
 ) -> None:
     """Validate the manifest, provisioned identities, live nodes, and Compose policy."""
     topology = _load_object(topology_path)
-    topology_nodes = _validate_topology(topology)
+    isolation, topology_nodes = _validate_topology(topology)
 
     transport_map = _load_object(transport_map_path)
-    mapped_nodes = _validate_transport_map(transport_map, topology_nodes)
+    mapped_nodes = _validate_transport_map(
+        transport_map, topology_nodes, TOPOLOGY_MANIFESTS[isolation]
+    )
 
     _validate_public_keys(mapped_nodes, public_key_dir)
     _validate_registration_responses(mapped_nodes, registration_response_dir)
     _validate_online_nodes(mapped_nodes, _load_object(online_nodes_path))
-    _validate_compose(_load_object(compose_path))
+    validate_compose(_load_object(compose_path), isolation)
 
 
-def _validate_topology(value: dict[str, object]) -> set[tuple[str, int, str]]:
+def _validate_topology(value: dict[str, object]) -> tuple[str, set[tuple[str, int, str]]]:
     if value.get("schema_version") != SCHEMA_VERSION:
         raise DeploymentReadinessError("unsupported topology schema_version")
     if value.get("flower_version") != FLOWER_VERSION:
         raise DeploymentReadinessError("topology must pin Flower 1.32.1")
     if value.get("mode") != "flower-visible":
         raise DeploymentReadinessError("topology mode must be 'flower-visible'")
-    if value.get("isolation") != "subprocess":
-        raise DeploymentReadinessError("topology isolation must be 'subprocess'")
+    isolation = value.get("isolation")
+    if not isinstance(isolation, str) or isolation not in TOPOLOGY_MANIFESTS:
+        raise DeploymentReadinessError("topology isolation must be 'subprocess' or 'process'")
     if value.get("num_partitions") != NUM_PARTITIONS:
         raise DeploymentReadinessError("topology must declare five partitions")
 
@@ -63,17 +71,49 @@ def _validate_topology(value: dict[str, object]) -> set[tuple[str, int, str]]:
         raise DeploymentReadinessError(
             "topology nodes must be the canonical client/partition/Compose-service tuples"
         )
-    return actual
+
+    if isolation == "subprocess":
+        if "server_superexec_service" in value or any(
+            "superexec_service" in node for node in nodes
+        ):
+            raise DeploymentReadinessError(
+                "subprocess topology must not declare external SuperExec services"
+            )
+    else:
+        if value.get("server_superexec_service") != SERVER_SUPEREXEC_SERVICE:
+            raise DeploymentReadinessError(
+                f"process topology server SuperExec must be {SERVER_SUPEREXEC_SERVICE!r}"
+            )
+        actual_superexecs = {
+            _string(
+                node.get("logical_client_id"),
+                f"topology.nodes[{index}].logical_client_id",
+            ): _string(
+                node.get("superexec_service"),
+                f"topology.nodes[{index}].superexec_service",
+            )
+            for index, node in enumerate(nodes)
+        }
+        expected_superexecs = {
+            f"client-{index:02d}": f"superexec-clientapp-{index:02d}"
+            for index in range(NUM_PARTITIONS)
+        }
+        if actual_superexecs != expected_superexecs:
+            raise DeploymentReadinessError(
+                "process topology must pair each client with its canonical SuperExec service"
+            )
+    return isolation, actual
 
 
 def _validate_transport_map(
     value: dict[str, object],
     topology_nodes: set[tuple[str, int, str]],
+    topology_manifest: str,
 ) -> list[dict[str, object]]:
     if value.get("schema_version") != SCHEMA_VERSION:
         raise DeploymentReadinessError("unsupported transport-map schema_version")
-    if value.get("topology_manifest") != TOPOLOGY_MANIFEST:
-        raise DeploymentReadinessError(f"transport map must reference {TOPOLOGY_MANIFEST!r}")
+    if value.get("topology_manifest") != topology_manifest:
+        raise DeploymentReadinessError(f"transport map must reference {topology_manifest!r}")
     if value.get("flower_version") != FLOWER_VERSION:
         raise DeploymentReadinessError("transport map must pin Flower 1.32.1")
 
@@ -194,198 +234,6 @@ def _validate_online_nodes(
         raise DeploymentReadinessError(f"expected Flower nodes are not online: {sorted(offline)}")
 
 
-def _validate_compose(value: dict[str, object]) -> None:
-    services = _object(value.get("services"), "compose.services")
-    expected_services = {"superlink"} | {
-        f"supernode-{index:02d}" for index in range(NUM_PARTITIONS)
-    }
-    if set(services) != expected_services:
-        raise DeploymentReadinessError(
-            f"resolved Compose services must be exactly {sorted(expected_services)}"
-        )
-
-    typed_services = {
-        name: _object(service, f"compose.services.{name}") for name, service in services.items()
-    }
-    superlink = typed_services["superlink"]
-    _require_exact_arguments(
-        superlink,
-        "superlink",
-        {
-            "--isolation=subprocess",
-            "--database=/app/state/state.db",
-            "--disable-runtime-dependency-installation",
-            "--health-server-address=0.0.0.0:8080",
-            "--ssl-ca-certfile=/run/secrets/flower-ca",
-            "--ssl-certfile=/run/secrets/flower-server-cert",
-            "--ssl-keyfile=/run/secrets/flower-server-key",
-            "--enable-supernode-auth",
-        },
-    )
-    _require_exact_secrets(
-        superlink,
-        "superlink",
-        {
-            ("flower-ca", "/run/secrets/flower-ca"),
-            ("flower-server-cert", "/run/secrets/flower-server-cert"),
-            ("flower-server-key", "/run/secrets/flower-server-key"),
-        },
-    )
-    superlink_environment = _string_mapping(
-        superlink.get("environment"), "compose.services.superlink.environment"
-    )
-    if superlink_environment.get("TDAW_FLOWER_RUN_REGISTRY") != "/app/run-registry":
-        raise DeploymentReadinessError(
-            "SuperLink must expose the server-only run registry at /app/run-registry"
-        )
-    _reject_forbidden_environment("superlink", superlink_environment)
-
-    superlink_volumes = _volumes_by_target(superlink, "superlink")
-    _reject_docker_socket_volumes("superlink", superlink_volumes)
-    _require_server_mount(superlink_volumes, "/app/artifacts", read_only=False)
-    _require_server_mount(superlink_volumes, "/app/run-registry", read_only=True)
-
-    for index in range(NUM_PARTITIONS):
-        service_name = f"supernode-{index:02d}"
-        service = typed_services[service_name]
-        _require_exact_arguments(
-            service,
-            service_name,
-            {
-                "--superlink=superlink:9092",
-                f"--node-config=partition-id={index} num-partitions={NUM_PARTITIONS}",
-                "--isolation=subprocess",
-                "--health-server-address=0.0.0.0:8080",
-                "--root-certificates=/run/secrets/flower-ca",
-                f"--auth-supernode-private-key=/run/secrets/{service_name}-key",
-            },
-        )
-        _require_exact_secrets(
-            service,
-            service_name,
-            {
-                ("flower-ca", "/run/secrets/flower-ca"),
-                (f"{service_name}-key", f"/run/secrets/{service_name}-key"),
-            },
-        )
-        environment = _string_mapping(
-            service.get("environment"), f"compose.services.{service_name}.environment"
-        )
-        _reject_forbidden_environment(service_name, environment)
-        forbidden_environment = " ".join(
-            f"{key}={entry}" for key, entry in environment.items()
-        ).lower()
-        if any(
-            fragment in forbidden_environment
-            for fragment in ("run-registry", "/artifacts", "docker.sock")
-        ):
-            raise DeploymentReadinessError(
-                f"{service_name} environment exposes server-only resources"
-            )
-
-        volumes = _volumes_by_target(service, service_name)
-        _reject_docker_socket_volumes(service_name, volumes)
-        if set(volumes) != {"/app/.data/mnist"}:
-            raise DeploymentReadinessError(
-                f"{service_name} must mount only the read-only MNIST cache"
-            )
-        mnist = volumes["/app/.data/mnist"]
-        if mnist.get("read_only") is not True:
-            raise DeploymentReadinessError(f"{service_name} MNIST cache must be read-only")
-        source = mnist.get("source")
-        if not isinstance(source, str) or any(
-            fragment in source.lower() for fragment in ("run-registry", "artifacts", "docker.sock")
-        ):
-            raise DeploymentReadinessError(
-                f"{service_name} volume source exposes a server-only resource"
-            )
-
-
-def _require_exact_arguments(
-    service: dict[str, object], service_name: str, expected: set[str]
-) -> None:
-    raw_command = service.get("command")
-    if not isinstance(raw_command, list) or not all(
-        isinstance(argument, str) for argument in raw_command
-    ):
-        raise DeploymentReadinessError(f"{service_name} command must be an argument array")
-    command = cast(list[str], raw_command)
-    if len(command) != len(expected) or set(command) != expected or "--insecure" in command:
-        raise DeploymentReadinessError(
-            f"{service_name} command does not match the authenticated subprocess profile"
-        )
-
-
-def _require_exact_secrets(
-    service: dict[str, object], service_name: str, expected: set[tuple[str, str]]
-) -> None:
-    secrets = _object_list(service.get("secrets"), f"compose.services.{service_name}.secrets")
-    actual = {
-        (
-            _string(secret.get("source"), f"{service_name} secret source"),
-            _string(secret.get("target"), f"{service_name} secret target"),
-        )
-        for secret in secrets
-    }
-    if len(secrets) != len(expected) or actual != expected:
-        raise DeploymentReadinessError(f"{service_name} secret bindings do not match policy")
-
-
-def _volumes_by_target(
-    service: dict[str, object], service_name: str
-) -> dict[str, dict[str, object]]:
-    volumes = _object_list(service.get("volumes"), f"compose.services.{service_name}.volumes")
-    by_target: dict[str, dict[str, object]] = {}
-    for volume in volumes:
-        target = _string(volume.get("target"), f"{service_name} volume target")
-        if target in by_target:
-            raise DeploymentReadinessError(f"{service_name} contains duplicate volume targets")
-        by_target[target] = volume
-    return by_target
-
-
-def _require_server_mount(
-    volumes: dict[str, dict[str, object]], target: str, *, read_only: bool
-) -> None:
-    volume = volumes.get(target)
-    if volume is None or volume.get("type") != "bind":
-        raise DeploymentReadinessError(f"SuperLink must bind-mount {target}")
-    actual_read_only = volume.get("read_only") is True
-    if actual_read_only is not read_only:
-        mode = "read-only" if read_only else "writable"
-        raise DeploymentReadinessError(f"SuperLink mount {target} must be {mode}")
-
-
-def _reject_forbidden_environment(service_name: str, environment: dict[str, str]) -> None:
-    for key, value in environment.items():
-        normalized_key = key.upper()
-        normalized_value = value.lower()
-        if (
-            normalized_key.startswith("PG")
-            or normalized_key.startswith("SQLX_")
-            or normalized_key == "DATABASE_URL"
-            or "POSTGRES" in normalized_key
-            or "postgres://" in normalized_value
-            or "postgresql://" in normalized_value
-        ):
-            raise DeploymentReadinessError(
-                f"{service_name} must not receive PostgreSQL credentials"
-            )
-        if normalized_key == "DOCKER_HOST" or "docker.sock" in normalized_value:
-            raise DeploymentReadinessError(f"{service_name} must not receive Docker Engine access")
-
-
-def _reject_docker_socket_volumes(service_name: str, volumes: dict[str, dict[str, object]]) -> None:
-    for target, volume in volumes.items():
-        source = volume.get("source")
-        if "docker.sock" in target.lower() or (
-            isinstance(source, str) and "docker.sock" in source.lower()
-        ):
-            raise DeploymentReadinessError(
-                f"{service_name} must not mount the Docker Engine socket"
-            )
-
-
 def _topology_tuple(node: dict[str, object], label: str) -> tuple[str, int, str]:
     return (
         _string(node.get("logical_client_id"), f"{label}.logical_client_id"),
@@ -422,13 +270,6 @@ def _object_list(value: object, label: str) -> list[dict[str, object]]:
     return [_object(entry, f"{label}[{index}]") for index, entry in enumerate(value)]
 
 
-def _string_mapping(value: object, label: str) -> dict[str, str]:
-    mapping = _object(value, label)
-    if not all(isinstance(entry, str) for entry in mapping.values()):
-        raise DeploymentReadinessError(f"{label} values must be strings")
-    return cast(dict[str, str], mapping)
-
-
 def _string(value: object, label: str) -> str:
     if not isinstance(value, str) or not value:
         raise DeploymentReadinessError(f"{label} must be a non-empty string")
@@ -457,7 +298,7 @@ def _sha256(value: object, label: str) -> str:
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="Validate an authenticated Flower-visible federation before submission."
+        description="Validate an authenticated Flower federation before submission."
     )
     parser.add_argument("--topology", type=Path, required=True)
     parser.add_argument("--transport-map", type=Path, required=True)

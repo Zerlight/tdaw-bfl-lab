@@ -1,8 +1,8 @@
 # Flower deployment
 
-This directory defines the five-client workshop federation. It is long-lived infrastructure: one SuperLink and five explicit SuperNodes stay up across rounds and runs, while Flower starts each run's `ServerApp` and `ClientApp` processes inside those containers with explicit `subprocess` isolation.
+This directory defines the five-client workshop federation. It is long-lived infrastructure: one SuperLink and five explicit SuperNodes stay up across rounds and runs. The default profile uses explicit `subprocess` isolation, so those services auto-start colocated SuperExecs for run-scoped `ServerApp` and `ClientApp` processes.
 
-The same long-lived federation runs either `flower-visible` or the separate aggregate-only `flower-secaggplus` mode selected by each registered experiment. It does not provide a `process`-isolation profile.
+The same long-lived federation runs either `flower-visible` or the separate aggregate-only `flower-secaggplus` mode selected by each registered experiment. `compose.process.yaml` is an optional authenticated condition that externalizes one server-side SuperExec and one client-side SuperExec per SuperNode. It must be measured and reported separately; it does not replace the default subprocess condition.
 
 ## Gate: prove simulation equivalence first
 
@@ -33,7 +33,7 @@ Round timing separates the four protocol stages and the centralized test. The ma
 
 ## Topology and trust boundary
 
-`topology.json` is the checked-in logical topology: partitions `0..4` map to `client-00..client-04` and the five named Compose services. The matching `--node-config` values are explicit in `compose.yaml`; anonymous Compose scaling is not used.
+`topology.json` is the checked-in default logical topology: partitions `0..4` map to `client-00..client-04` and the five named Compose services. `topology.process.json` preserves those identities and also records the one-to-one external SuperExec services. The matching `--node-config` values are explicit in Compose; anonymous scaling is not used.
 
 Flower 1.32.1 does not expose a SuperNode's `node-config` through the server-side node listing. Therefore, a server cannot securely infer that an observed Flower node ID owns a partition. The accepted mapping is provisioned out of band:
 
@@ -45,16 +45,17 @@ Flower 1.32.1 does not expose a SuperNode's `node-config` through the server-sid
 
 Never derive identity from a metric returned by a client, a container name, a Compose ordinal, or a client-reported partition. Reject unknown, duplicate, or remapped node IDs. Store Flower node IDs as decimal strings in JSON because they are unsigned 64-bit values and can exceed JavaScript's exact integer range; convert them to Python integers once at the validated ServerApp boundary.
 
-The default `compose.yaml` uses Flower's insecure transport and is only a local plumbing smoke profile. It cannot prove the identity binding above. `compose.auth.yaml` adds TLS and CLI-managed per-node authentication and is the profile for recorded `flower-visible` and `flower-secaggplus` runs.
+The default `compose.yaml` uses Flower's insecure transport and is only a local plumbing smoke profile. It cannot prove the identity binding above. `compose.auth.yaml` adds TLS and CLI-managed per-node authentication and is the default profile for recorded `flower-visible` and `flower-secaggplus` runs. The process condition always layers `compose.process.yaml` after both files; it is not supported with insecure transport.
 
 ## Filesystem and credential boundaries
 
 The resolved Compose deployment has no PostgreSQL credentials and no Docker Engine socket.
 
-- SuperLink mounts `$TDAW_DATA_DIR/runs` read-write at `/app/artifacts` and `$TDAW_DATA_DIR/flower/run-registry` read-only at `/app/run-registry`; the host root defaults to `.data`.
-- SuperLink receives only `TDAW_FLOWER_RUN_REGISTRY=/app/run-registry` for server-side lookup. Each validated `<project-run-uuid>.json` registry entry contains the one absolute `artifact_path` `/app/artifacts/<project-run-uuid>` assigned to that ServerApp; an artifact path is never accepted from shared Flower run config.
-- SuperLink and SuperNodes mount the pre-fetched MNIST cache read-only at `/app/.data/mnist`, matching the committed run configuration relative to the image's `/app` working directory.
-- SuperNodes receive neither the registry nor artifact mount, no server-only path environment value, and no database credentials.
+- In the default subprocess condition, SuperLink mounts `$TDAW_DATA_DIR/runs` read-write at `/app/artifacts`, `$TDAW_DATA_DIR/flower/run-registry` read-only at `/app/run-registry`, and the pre-fetched MNIST cache read-only. Its colocated server SuperExec inherits that container boundary.
+- In the process condition, SuperLink mounts only Flower state. The external server SuperExec receives the artifact, registry, and read-only MNIST mounts plus `TDAW_FLOWER_RUN_REGISTRY=/app/run-registry`.
+- Each validated `<project-run-uuid>.json` registry entry contains the one absolute `artifact_path` `/app/artifacts/<project-run-uuid>` assigned to that ServerApp; an artifact path is never accepted from shared Flower run config.
+- In the default condition, each SuperNode mounts only the read-only MNIST cache. In the process condition, SuperNodes have no application-data mounts and each client SuperExec receives only that cache.
+- SuperNodes and client SuperExecs receive neither the registry nor artifact mount, no server-only path environment value, and no database credentials.
 - Only the Rust control API may write run-registry entries and receive PostgreSQL credentials. It submits against the existing federation; it does not create containers.
 
 Start the API and Flower Compose with the same `TDAW_DATA_DIR`. The registry
@@ -63,19 +64,19 @@ paths and are not independently configurable.
 
 The named `superlink-state` volume persists Flower's own state database, including authenticated node registrations. It is not the control-plane PostgreSQL database.
 
-`subprocess` is a trusted-application boundary, not per-run filesystem isolation. The ServerApp shares the SuperLink container and UID, so trusted app code can technically read the other SuperLink mounts and TLS secret even though the control plane hands it only one registered `artifact_path`. True per-run mount isolation would require the deliberately deferred `process` profile and must be measured as a separate deployment condition.
+`subprocess` is a trusted-application boundary, not per-run filesystem isolation. The ServerApp shares the SuperLink container and UID, so trusted app code can technically read the other SuperLink mounts and TLS secret even though the control plane hands it only one registered `artifact_path`. The process condition separates Flower infrastructure from role-specific SuperExec containers and removes application mounts from SuperLink/SuperNodes. It still launches run-scoped app subprocesses inside long-lived SuperExec containers, so it is not per-run container or filesystem isolation.
 
 ## Images
 
-Both Flower base images are pinned to the 1.32.1 Python 3.13/Ubuntu 24.04 multi-architecture manifest digest, and the SuperLink's Rust 1.97.1 builder image is pinned the same way. The image builds install the application dependencies before startup, and SuperLink runtime dependency installation is disabled.
+The SuperLink, SuperNode, and server/client SuperExec base images are pinned to Flower 1.32.1 Python 3.13/Ubuntu 24.04 multi-architecture manifest digests, and the server-side Rust 1.97.1 builder image is pinned the same way. The image builds install application dependencies before startup; runtime dependency installation remains disabled.
 
 The workshop containers are CPU-only. `apps/federation/uv.lock` resolves PyTorch and torchvision from PyTorch's explicit CPU index on every supported platform, and both images install the non-development project from that lock with `uv sync --locked`. The application declares the FAB-compatible Flower range `>=1.32.1,<1.33`, while the lock resolves exactly 1.32.1. Ray is not installed because this deployment and its equivalence harness do not use Flower's Ray simulation engine.
 
-The SuperLink image also builds and installs `tdaw_py` with Rust 1.97.1 and maturin 1.14.1. The SuperNode image does not contain the Rust aggregation extension because client training does not own aggregation policy.
+The SuperLink and server SuperExec images build and install `tdaw_py` with Rust 1.97.1 and maturin 1.14.1. The SuperNode and client SuperExec images do not contain the Rust aggregation extension because client training does not own aggregation policy.
 
-Dockerfile-specific ignore files limit each build context to the application source, lockfile, and, for SuperLink, the Rust workspace. Git metadata, `.data`, run artifacts, and `deploy/flower/secrets` are never sent to the image build. Record the final image digest and the resolved package versions emitted by the ServerApp environment snapshot with every run even though dependency selection is locked.
+Dockerfile-specific ignore files limit each build context to the application source, lockfile, and, for server-side images, the Rust workspace. Git metadata, `.data`, run artifacts, and `deploy/flower/secrets` are never sent to image builds. Record final image digests and the resolved package versions emitted by the ServerApp environment snapshot with every run even though dependency selection is locked.
 
-Before validating Compose or building images, export the source provenance embedded in both images and passed to their app subprocesses:
+Before validating Compose or building images, export the source provenance embedded in every role image and passed to app subprocesses:
 
 ```bash
 export TDAW_GIT_COMMIT="$(git rev-parse HEAD)"
@@ -142,19 +143,20 @@ docker compose --project-name tdaw-flower-smoke \
 
 ### 1. Prepare credentials
 
-Create TLS material according to Flower's TLS guide or your organization's CA policy. Place these untracked files under `deploy/flower/secrets/`:
-
-- `ca.crt`;
-- `server.pem` and `server.key` for the SuperLink;
-- `supernode-00` through `supernode-04`, each with a matching `.pub` file.
-
-The server certificate must cover the `superlink` Compose DNS name and the `127.0.0.1` IP address used by the documented host CLI connection. Flower containers run as UID `49999`, so mounted files must be readable by that user. For a local prototype, an OpenSSH P-384 key pair compatible with Flower 1.32.1 can be generated with:
+Generate disposable local-only credentials and an isolated Flower CLI configuration:
 
 ```bash
-ssh-keygen -t ecdsa -b 384 -N '' -f deploy/flower/secrets/supernode-00
+mise run flower-provision
+export FLWR_HOME="$PWD/.data/flower/flwr-home"
 ```
 
-Repeat for `01` through `04`; never reuse a private key. The secrets directory is ignored by Git.
+The helper requires `openssl` and `ssh-keygen`, stages all output before publishing it, and refuses to replace any existing credential or CLI config. `--force` is the only replacement path and intentionally rotates the deployment identity. Its JSON output records certificate and public-key hashes plus the exact registration commands to run next.
+
+Credential rotation is a coordinated identity reset, not an overwrite operation. The CLI refuses `--force` unless `--confirm-identity-state-reset` is also present and the old registration JSON and both transport maps have already been archived and removed. Before confirming, stop the federation and remove its `tdaw-flower-visible_superlink-state` volume so the new public keys cannot be confused with old registered node IDs. The script never deletes that persistent state automatically.
+
+It creates one local CA, a SuperLink certificate covering `DNS:superlink` and `IP:127.0.0.1`, five unique OpenSSH P-384 authentication keypairs, one CA-signed AppIO certificate for each `supernode-00` through `supernode-04` DNS name, and six unique 32-byte raw SuperExec HMAC secrets. The latter AppIO/HMAC files are consumed only by the optional external `process` profile. All generated credentials remain under the ignored `deploy/flower/secrets/` path; the CLI config remains under ignored `.data/flower/flwr-home/config.toml` and defines `tdaw-local` with an absolute CA path.
+
+Flower containers run as UID `49999`, so mounted files must be readable by that user. On Linux, grant access with the host's normal ownership or ACL policy rather than weakening or committing the credentials.
 
 ### 2. Start only the persistent SuperLink
 
@@ -170,13 +172,7 @@ docker compose \
   up --build --detach --wait --wait-timeout 300 superlink
 ```
 
-Configure the host CLI with an absolute CA path:
-
-```toml
-[superlink.tdaw-local]
-address = "127.0.0.1:9093"
-root-certificates = "/absolute/path/to/tdaw-bfl-lab/deploy/flower/secrets/ca.crt"
-```
+Keep `FLWR_HOME="$PWD/.data/flower/flwr-home"` exported for every host `flwr` command. This uses the isolated `tdaw-local` connection created above and never changes `~/.flwr/config.toml`.
 
 ### 3. Register keys before starting SuperNodes
 
@@ -184,14 +180,18 @@ Register in topology order and preserve each machine-readable response separatel
 
 ```bash
 mkdir -p .data/flower/registrations
-flwr supernode register deploy/flower/secrets/supernode-00.pub tdaw-local --format json > .data/flower/registrations/client-00.json
-flwr supernode register deploy/flower/secrets/supernode-01.pub tdaw-local --format json > .data/flower/registrations/client-01.json
-flwr supernode register deploy/flower/secrets/supernode-02.pub tdaw-local --format json > .data/flower/registrations/client-02.json
-flwr supernode register deploy/flower/secrets/supernode-03.pub tdaw-local --format json > .data/flower/registrations/client-03.json
-flwr supernode register deploy/flower/secrets/supernode-04.pub tdaw-local --format json > .data/flower/registrations/client-04.json
+uv run --project apps/federation --locked flwr supernode register deploy/flower/secrets/supernode-00.pub tdaw-local --format json > .data/flower/registrations/client-00.json
+uv run --project apps/federation --locked flwr supernode register deploy/flower/secrets/supernode-01.pub tdaw-local --format json > .data/flower/registrations/client-01.json
+uv run --project apps/federation --locked flwr supernode register deploy/flower/secrets/supernode-02.pub tdaw-local --format json > .data/flower/registrations/client-02.json
+uv run --project apps/federation --locked flwr supernode register deploy/flower/secrets/supernode-03.pub tdaw-local --format json > .data/flower/registrations/client-03.json
+uv run --project apps/federation --locked flwr supernode register deploy/flower/secrets/supernode-04.pub tdaw-local --format json > .data/flower/registrations/client-04.json
+
+mise run flower-materialize-map
 ```
 
-Each response contains `{"success":true,"node-id":...}`. Copy `transport-node-map.example.json` to the ignored `.data/flower/transport-node-map.json`, then fill each `observed_node_id` from the corresponding response as a quoted decimal string. Record the SHA-256 digest of the exact registered `.pub` file in `auth_public_key_sha256`. The committed readiness validator below recomputes those hashes and joins the registration responses, topology, map, resolved Compose services, and live node set. When the control API writes a run-registry entry, it projects each node to exactly `observed_node_id`, `partition_id`, and `client_id`; provisioning-only fields do not enter the ServerApp identity schema.
+Each response must contain `{"success":true,"node-id":...}`. The materialization command fails on missing, failed, non-`u64`, or duplicate registrations and on missing or reused public keys. It writes the ignored `.data/flower/transport-node-map.json` with quoted decimal node IDs and SHA-256 hashes of the exact registered `.pub` bytes. It refuses to replace an existing map without `--force`, and its JSON output records the map hash plus the exact readiness commands.
+
+The committed readiness validator recomputes those hashes and joins the registration responses, topology, map, resolved Compose services, and live node set. When the control API writes a run-registry entry, it projects each node to exactly `observed_node_id`, `partition_id`, and `client_id`; provisioning-only fields do not enter the ServerApp identity schema.
 
 Do not delete the `superlink-state` volume after registration. Re-registering keys against a fresh state database produces a different deployment identity map and requires a new materialized map.
 
@@ -207,7 +207,7 @@ docker compose \
 Compose health checks call Flower's gRPC health service. They prove process liveness only. Federation readiness additionally requires the exact registered node set to be online:
 
 ```bash
-flwr supernode list tdaw-local --format json > .data/flower/online-nodes.json
+uv run --project apps/federation --locked flwr supernode list tdaw-local --format json > .data/flower/online-nodes.json
 docker compose \
   -f deploy/flower/compose.yaml \
   -f deploy/flower/compose.auth.yaml \
@@ -223,9 +223,101 @@ uv run --project apps/federation --locked python -m \
   --compose .data/flower/compose.auth.resolved.json
 ```
 
-Run submission may begin only after this check succeeds. The validator also rejects PostgreSQL credentials, Docker Engine access, server-only mounts on SuperNodes, non-`subprocess` commands, or mismatched private-key bindings. Persist the resolved topology, transport-node map hash, Flower run ID, project run ID, and dependency versions with every experiment.
+Run submission may begin only after this check succeeds. The validator also rejects PostgreSQL credentials, Docker Engine access, server-only mounts on SuperNodes, commands that do not match the selected topology, or mismatched private-key bindings. Persist the resolved topology, transport-node map hash, Flower run ID, project run ID, and dependency versions with every experiment.
 
-## Operations
+Capture the authenticated deployment after readiness, supplying the separately measured one-time image build, service startup, and readiness durations in milliseconds:
+
+```bash
+mise run flower-capture-deployment -- \
+  --build-ms "$FLOWER_BUILD_MS" \
+  --startup-ms "$FLOWER_STARTUP_MS" \
+  --readiness-ms "$FLOWER_READINESS_MS"
+```
+
+This writes ignored `.data/flower/deployment-evidence.subprocess.json`. The capture joins the resolved Compose policy to the running container image inventory and each image's OCI revision/dirty labels. It records exact service names, image IDs, platforms, authentication facts, topology and transport-map hashes, and CPU/memory limits. A missing limit is represented as `{"value":null,"policy":"unbounded_host_default"}` rather than being mistaken for a measured cap. The sanitized document contains no Compose commands, secret definitions, environment values other than the validated Git labels, or absolute host paths; see `deployment-evidence.example.json` for its shape.
+
+For Flower starts, the control API defaults to this profile-specific filename. `TDAW_FLOWER_DEPLOYMENT_EVIDENCE` may select another absolute capture path. The API reads it only when materializing a Flower run, verifies that its version, isolation mode, topology, node count, and exact transport-map SHA-256 match the selected run boundary, and embeds the complete document plus the capture-file SHA-256 in `environment.json`. Local-research runs and API startup do not require a capture.
+
+## Optional authenticated process condition
+
+Use this condition only after the authenticated subprocess federation above is provisioned and its readiness check passes. It reuses the persistent SuperLink identity state and registered node IDs, but it has a separate topology manifest, transport-map artifact, resolved Compose artifact, and measurement label. Docker Compose 2.24.4 or newer is required because the overlay uses `!override` to remove application mounts from SuperLink and SuperNodes.
+
+Stop the default services without deleting the identity volume, then materialize the process-specific map from the same registration responses:
+
+```bash
+docker compose \
+  -f deploy/flower/compose.yaml \
+  -f deploy/flower/compose.auth.yaml \
+  down
+
+mise run flower-materialize-map -- \
+  --topology deploy/flower/topology.process.json
+```
+
+Resolve and start the process condition by layering the files in this exact order:
+
+```bash
+docker compose \
+  -f deploy/flower/compose.yaml \
+  -f deploy/flower/compose.auth.yaml \
+  -f deploy/flower/compose.process.yaml \
+  config --quiet
+
+docker compose \
+  -f deploy/flower/compose.yaml \
+  -f deploy/flower/compose.auth.yaml \
+  -f deploy/flower/compose.process.yaml \
+  up --build --detach --wait --wait-timeout 300
+```
+
+The overlay configures Flower `process` isolation and explicit ServerAppIO/ClientAppIO addresses. Each AppIO server presents its CA-signed DNS certificate, and each AppIO pair also shares one unique HMAC secret. SuperExecs receive only the CA and their matching HMAC secret; they do not receive the AppIO server private key or a SuperNode authentication key.
+
+Capture and validate the process condition independently:
+
+```bash
+uv run --project apps/federation --locked flwr supernode list tdaw-local --format json \
+  > .data/flower/online-nodes.json
+docker compose \
+  -f deploy/flower/compose.yaml \
+  -f deploy/flower/compose.auth.yaml \
+  -f deploy/flower/compose.process.yaml \
+  config --format json > .data/flower/compose.process.resolved.json
+
+uv run --project apps/federation --locked python -m \
+  tdaw_fl.flower.deployment_readiness \
+  --topology deploy/flower/topology.process.json \
+  --transport-map .data/flower/transport-node-map.process.json \
+  --registration-responses .data/flower/registrations \
+  --public-keys deploy/flower/secrets \
+  --online-nodes .data/flower/online-nodes.json \
+  --compose .data/flower/compose.process.resolved.json
+```
+
+The canonical process policy has 12 services: SuperLink, five SuperNodes, one server SuperExec, and five client SuperExecs. Readiness rejects plaintext or cross-wired AppIO, missing HMAC bindings, unpinned SuperExec images, application mounts on SuperLink/SuperNodes, server mounts on client roles, PostgreSQL credentials, and Docker Engine access. Record process-mode image digests, resource limits, one-time startup/readiness time, and SuperExec app-launch time separately from the default subprocess condition.
+
+After the process readiness command succeeds, capture its separately measured deployment condition:
+
+```bash
+mise run flower-capture-deployment -- \
+  --isolation process \
+  --build-ms "$FLOWER_PROCESS_BUILD_MS" \
+  --startup-ms "$FLOWER_PROCESS_STARTUP_MS" \
+  --readiness-ms "$FLOWER_PROCESS_READINESS_MS"
+```
+
+This writes `.data/flower/deployment-evidence.process.json`. When starting the control API for this condition, set `TDAW_FLOWER_ISOLATION_MODE=process`; the derived default evidence and transport-map filenames are then the process-specific files. If the running image IDs or their OCI labels do not match the resolved Compose service environment, capture fails instead of binding stale provenance.
+
+Stop this condition with all three files so no external SuperExec is left running:
+
+```bash
+docker compose \
+  -f deploy/flower/compose.yaml \
+  -f deploy/flower/compose.auth.yaml \
+  -f deploy/flower/compose.process.yaml \
+  down
+```
+
+## Default subprocess operations
 
 Stop the containers without deleting persistent identity state:
 
@@ -247,9 +339,11 @@ docker compose \
 - [Flower Deployment Runtime](https://flower.ai/docs/framework/how-to-run-flower-with-deployment-engine.html)
 - [Flower Docker Compose quickstart](https://flower.ai/docs/framework/docker/tutorial-quickstart-docker-compose.html)
 - [Flower subprocess isolation](https://flower.ai/docs/framework/docker/run-as-subprocess.html)
+- [Flower network communication and process isolation](https://flower.ai/docs/framework/ref-flower-network-communication.html)
 - [Flower SuperNode authentication](https://flower.ai/docs/framework/how-to-authenticate-supernodes.html)
 - [Flower TLS connections](https://flower.ai/docs/framework/how-to-enable-tls-connections.html)
 - [Flower CLI JSON output](https://flower.ai/docs/framework/how-to-use-cli-json-output.html)
 - [uv locking and syncing](https://docs.astral.sh/uv/concepts/projects/sync/)
 - [uv CPU-only PyTorch configuration](https://docs.astral.sh/uv/guides/integration/pytorch/)
 - [Docker Compose startup order](https://docs.docker.com/compose/how-tos/startup-order/)
+- [Docker Compose merge override tags](https://docs.docker.com/reference/compose-file/merge/)

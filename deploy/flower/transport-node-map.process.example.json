@@ -1,0 +1,42 @@
+{
+  "schema_version": "1.0.0",
+  "topology_manifest": "deploy/flower/topology.process.json",
+  "flower_version": "1.32.1",
+  "nodes": [
+    {
+      "client_id": "client-00",
+      "partition_id": 0,
+      "compose_service": "supernode-00",
+      "observed_node_id": "REPLACE_WITH_REGISTERED_NODE_ID",
+      "auth_public_key_sha256": "REPLACE_WITH_SHA256_OF_REGISTERED_PUBLIC_KEY"
+    },
+    {
+      "client_id": "client-01",
+      "partition_id": 1,
+      "compose_service": "supernode-01",
+      "observed_node_id": "REPLACE_WITH_REGISTERED_NODE_ID",
+      "auth_public_key_sha256": "REPLACE_WITH_SHA256_OF_REGISTERED_PUBLIC_KEY"
+    },
+    {
+      "client_id": "client-02",
+      "partition_id": 2,
+      "compose_service": "supernode-02",
+      "observed_node_id": "REPLACE_WITH_REGISTERED_NODE_ID",
+      "auth_public_key_sha256": "REPLACE_WITH_SHA256_OF_REGISTERED_PUBLIC_KEY"
+    },
+    {
+      "client_id": "client-03",
+      "partition_id": 3,
+      "compose_service": "supernode-03",
+      "observed_node_id": "REPLACE_WITH_REGISTERED_NODE_ID",
+      "auth_public_key_sha256": "REPLACE_WITH_SHA256_OF_REGISTERED_PUBLIC_KEY"
+    },
+    {
+      "client_id": "client-04",
+      "partition_id": 4,
+      "compose_service": "supernode-04",
+      "observed_node_id": "REPLACE_WITH_REGISTERED_NODE_ID",
+      "auth_public_key_sha256": "REPLACE_WITH_SHA256_OF_REGISTERED_PUBLIC_KEY"
+    }
+  ]
+}

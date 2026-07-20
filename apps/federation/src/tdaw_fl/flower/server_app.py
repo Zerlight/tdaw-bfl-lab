@@ -18,6 +18,7 @@ from ..experiment import resolve_device, resolve_experiment_config, set_global_d
 from ..model import build_model, model_vector
 from ..seeding import derived_seed
 from ..visible import VisibleAggregationSession
+from .protocol import canonical_flower_run_id
 from .run_recorder import FlowerRunRecorder
 from .run_registry import load_run_registration
 from .secaggplus_server import run_secaggplus
@@ -35,6 +36,7 @@ def main(grid: Grid, context: Context) -> None:
         return
     config = registration.config
     run_id = registration.project_run_id
+    flower_run_id = canonical_flower_run_id(context.run_id)
     run_dir = registration.artifact_path
     writer = EventWriter(run_id, run_dir, emit_stdout=config.execution.emit_stdout_events)
     summary_path = run_dir / "summary.json"
@@ -99,7 +101,7 @@ def main(grid: Grid, context: Context) -> None:
 
         environment = environment_snapshot()
         environment["flower"] = {
-            "flower_run_id": context.run_id,
+            "flower_run_id": flower_run_id,
             "identity_mode": registration.identity_mode,
             "node_config_enforced": registration.enforce_node_config,
             "deployment": registration.deployment,
@@ -126,7 +128,7 @@ def main(grid: Grid, context: Context) -> None:
                 "partition_manifest_hash": bundle.manifest["manifest_sha256"],
                 "data_loading_ms": data_loading_ms,
                 "runtime": environment,
-                "flower_run_id": context.run_id,
+                "flower_run_id": flower_run_id,
                 "flower_identity_mode": registration.identity_mode,
             },
         )
@@ -186,7 +188,7 @@ def main(grid: Grid, context: Context) -> None:
             "duration_ms": total_duration_ms,
             "rounds": round_summaries,
             "flower": {
-                "run_id": context.run_id,
+                "run_id": flower_run_id,
                 "identity_mode": registration.identity_mode,
             },
         }
@@ -216,7 +218,7 @@ def main(grid: Grid, context: Context) -> None:
                 "error_type": type(error).__name__,
                 "error_message": str(error),
                 "traceback": traceback.format_exc(),
-                "flower_run_id": context.run_id,
+                "flower_run_id": flower_run_id,
             },
         )
         writer.emit(

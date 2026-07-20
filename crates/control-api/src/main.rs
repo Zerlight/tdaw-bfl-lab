@@ -7,7 +7,9 @@ use std::time::Duration;
 
 use control_api::api::{ControlPlane, ControlPlaneSettings, build_router};
 use control_api::execution::{FlowerCliClient, FlowerCliProgram, LocalRunnerProgram};
-use control_api::registration::{FlowerRegistrationSettings, FlowerRegistrationWriter};
+use control_api::registration::{
+    FlowerIsolationMode, FlowerRegistrationSettings, FlowerRegistrationWriter,
+};
 use control_api::store::PostgresStore;
 use tracing::info;
 use tracing_subscriber::EnvFilter;
@@ -66,14 +68,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let registry_directory = data_root.join("flower/run-registry");
     std::fs::create_dir_all(&registry_directory)?;
+    let flower_isolation_mode = env::var("TDAW_FLOWER_ISOLATION_MODE")
+        .unwrap_or_else(|_| "subprocess".to_owned())
+        .parse::<FlowerIsolationMode>()?;
     let registration = FlowerRegistrationWriter::new(FlowerRegistrationSettings {
         registry_directory,
         transport_map_path: absolute_path(env_path(
             "TDAW_FLOWER_TRANSPORT_MAP",
-            data_root.join("flower/transport-node-map.json"),
+            data_root
+                .join("flower")
+                .join(flower_isolation_mode.transport_map_file_name()),
+        ))?,
+        deployment_evidence_path: absolute_path(env_path(
+            "TDAW_FLOWER_DEPLOYMENT_EVIDENCE",
+            data_root
+                .join("flower")
+                .join(flower_isolation_mode.deployment_evidence_file_name()),
         ))?,
         container_artifact_root: PathBuf::from("/app/artifacts"),
         flower_version: "1.32.1".to_owned(),
+        isolation_mode: flower_isolation_mode,
     })?;
     let flower_control_directory = data_root.join("flower/control");
 

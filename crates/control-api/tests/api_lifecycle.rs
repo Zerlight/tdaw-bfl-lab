@@ -12,9 +12,12 @@ use control_api::execution::{
     FlowerBoundaryFuture, FlowerRunBoundary, FlowerRunId, FlowerRunOutcome, FlowerRunStatus,
     FlowerSubmitRequest, InMemoryFlowerBoundary, LocalRunRequest, LocalRunnerProgram,
 };
-use control_api::registration::{FlowerRegistrationSettings, FlowerRegistrationWriter};
+use control_api::registration::{
+    FlowerIsolationMode, FlowerRegistrationSettings, FlowerRegistrationWriter,
+};
 use control_api::store::{CancellationReason, ExperimentStatus, PostgresStore};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use sqlx::PgPool;
 use sysinfo::{Pid, ProcessStatus, System};
 use tempfile::TempDir;
@@ -104,34 +107,87 @@ impl Harness {
         let registry = temp.path().join("registry");
         std::fs::create_dir_all(&registry)?;
         let transport_map = temp.path().join("transport-node-map.json");
+        let transport_map_bytes = serde_json::to_vec(&json!({
+            "schema_version": "1.0.0",
+            "topology_manifest": "deploy/flower/topology.json",
+            "flower_version": "1.32.1",
+            "nodes": [
+                {
+                    "client_id": "client-00",
+                    "partition_id": 0,
+                    "compose_service": "supernode-00",
+                    "observed_node_id": "9001",
+                    "auth_public_key_sha256": "a".repeat(64)
+                },
+                {
+                    "client_id": "client-01",
+                    "partition_id": 1,
+                    "compose_service": "supernode-01",
+                    "observed_node_id": "9002",
+                    "auth_public_key_sha256": "b".repeat(64)
+                },
+                {
+                    "client_id": "client-02",
+                    "partition_id": 2,
+                    "compose_service": "supernode-02",
+                    "observed_node_id": "9003",
+                    "auth_public_key_sha256": "c".repeat(64)
+                }
+            ]
+        }))?;
+        std::fs::write(&transport_map, &transport_map_bytes)?;
+        let deployment_evidence = temp.path().join("deployment-evidence.subprocess.json");
+        let service = |name: &str, role: &str, image: &str, image_id: usize| {
+            json!({
+                "service": name,
+                "role": role,
+                "image_reference": image,
+                "image_id": format!("sha256:{image_id:064x}"),
+                "platform": "linux/amd64",
+                "cpu_limit": {"value": null, "policy": "unbounded_host_default"},
+                "memory_limit": {"value": null, "policy": "unbounded_host_default"}
+            })
+        };
         std::fs::write(
-            &transport_map,
-            serde_json::to_vec(&json!({
+            &deployment_evidence,
+            serde_json::to_vec_pretty(&json!({
                 "schema_version": "1.0.0",
-                "topology_manifest": "deploy/flower/topology.json",
                 "flower_version": "1.32.1",
-                "nodes": [
-                    {
-                        "client_id": "client-00",
-                        "partition_id": 0,
-                        "compose_service": "supernode-00",
-                        "observed_node_id": "9001",
-                        "auth_public_key_sha256": "a".repeat(64)
-                    },
-                    {
-                        "client_id": "client-01",
-                        "partition_id": 1,
-                        "compose_service": "supernode-01",
-                        "observed_node_id": "9002",
-                        "auth_public_key_sha256": "b".repeat(64)
-                    },
-                    {
-                        "client_id": "client-02",
-                        "partition_id": 2,
-                        "compose_service": "supernode-02",
-                        "observed_node_id": "9003",
-                        "auth_public_key_sha256": "c".repeat(64)
-                    }
+                "isolation_mode": "subprocess",
+                "compose_project": "tdaw-flower-integration",
+                "topology": {
+                    "manifest": "deploy/flower/topology.json",
+                    "sha256": "d".repeat(64)
+                },
+                "transport_map": {
+                    "file_name": "transport-node-map.json",
+                    "sha256": format!("{:x}", Sha256::digest(&transport_map_bytes))
+                },
+                "resolved_policy_sha256": "e".repeat(64),
+                "image_provenance": {
+                    "revision_label": "f".repeat(40),
+                    "dirty_label": "false",
+                    "binding": "running_image_id_and_oci_labels"
+                },
+                "measurements_ms": {
+                    "image_build": 0.0,
+                    "service_startup": 0.0,
+                    "readiness": 0.0
+                },
+                "authentication": {
+                    "fleet_tls": true,
+                    "supernode_public_key_auth": true,
+                    "appio_scope": "colocated_subprocess",
+                    "appio_tls": false,
+                    "superexec_hmac_auth": false
+                },
+                "node_count": 3,
+                "service_count": 4,
+                "services": [
+                    service("superlink", "superlink", "tdaw/flower-superlink:1.32.1", 1),
+                    service("supernode-00", "supernode", "tdaw/flower-supernode:1.32.1", 2),
+                    service("supernode-01", "supernode", "tdaw/flower-supernode:1.32.1", 2),
+                    service("supernode-02", "supernode", "tdaw/flower-supernode:1.32.1", 2)
                 ]
             }))?,
         )?;
@@ -141,8 +197,10 @@ impl Harness {
         let registration = FlowerRegistrationWriter::new(FlowerRegistrationSettings {
             registry_directory: registry.clone(),
             transport_map_path: transport_map,
+            deployment_evidence_path: deployment_evidence,
             container_artifact_root: PathBuf::from("/app/artifacts"),
             flower_version: "1.32.1".to_owned(),
+            isolation_mode: FlowerIsolationMode::Subprocess,
         })?;
         let flower_control_directory = temp.path().join("flower-control");
         let control = ControlPlane::new(

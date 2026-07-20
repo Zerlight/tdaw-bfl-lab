@@ -21,6 +21,7 @@ from ..events import EventWriter, environment_snapshot, hash_json, write_json
 from ..experiment import resolve_device, set_global_determinism
 from ..model import build_model, model_vector
 from ..seeding import derived_seed
+from .protocol import canonical_flower_run_id
 from .run_registry import FlowerRunRegistration
 from .secaggplus import (
     AggregateOnlyFedAvg,
@@ -40,6 +41,7 @@ def run_secaggplus(
     if config.execution.mode != "flower-secaggplus" or config.secaggplus is None:
         raise ValueError("SecAgg+ server path requires flower-secaggplus configuration")
     run_id = registration.project_run_id
+    flower_run_id = canonical_flower_run_id(context.run_id)
     run_dir = registration.artifact_path
     writer = EventWriter(run_id, run_dir, emit_stdout=config.execution.emit_stdout_events)
     summary_path = run_dir / "summary.json"
@@ -104,7 +106,7 @@ def run_secaggplus(
         secure_config = _secure_aggregation_config(config)
         environment = environment_snapshot()
         environment["flower"] = {
-            "flower_run_id": context.run_id,
+            "flower_run_id": flower_run_id,
             "identity_mode": registration.identity_mode,
             "node_config_enforced": registration.enforce_node_config,
             "deployment": registration.deployment,
@@ -132,7 +134,7 @@ def run_secaggplus(
                 "partition_manifest_hash": bundle.manifest["manifest_sha256"],
                 "data_loading_ms": data_loading_ms,
                 "runtime": environment,
-                "flower_run_id": context.run_id,
+                "flower_run_id": flower_run_id,
                 "flower_identity_mode": registration.identity_mode,
                 "secure_aggregation": secure_config,
             },
@@ -197,7 +199,7 @@ def run_secaggplus(
             "secure_aggregation": secure_config,
             "rounds": round_summaries,
             "flower": {
-                "run_id": context.run_id,
+                "run_id": flower_run_id,
                 "identity_mode": registration.identity_mode,
             },
         }
@@ -228,7 +230,7 @@ def run_secaggplus(
                 "error_type": type(error).__name__,
                 "error_message": str(error),
                 "traceback": traceback.format_exc(),
-                "flower_run_id": context.run_id,
+                "flower_run_id": flower_run_id,
             },
         )
         writer.emit(

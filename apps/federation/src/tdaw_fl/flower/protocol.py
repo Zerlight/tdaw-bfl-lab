@@ -24,6 +24,11 @@ SERVER_ROUND_KEY = "server-round"
 NUM_EXAMPLES_KEY = "num-examples"
 
 
+def canonical_flower_run_id(run_id: int) -> str:
+    """Encode a Flower run ID without losing precision in JSON consumers."""
+    return str(run_id)
+
+
 def encode_client_config(config: ExperimentConfig) -> bytes:
     """Serialize only configuration required by a training node."""
     client_config = {

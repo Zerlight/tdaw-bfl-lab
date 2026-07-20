@@ -199,6 +199,17 @@ def test_fedavg_reports_numpy_backend() -> None:
 
     np.testing.assert_allclose(aggregate, [2.5, 3.5])
     assert all(decision["weight_is_defined"] is True for decision in decisions)
+    assert all(
+        decision["component_scores"]
+        == {
+            "norm": 0.0,
+            "direction": 0.0,
+            "sign": 0.0,
+            "temporal": 0.0,
+            "validation": 0.0,
+        }
+        for decision in decisions
+    )
     assert timings["backend"] == "numpy"
     assert timings["python_array_conversion_us"] >= 0.0
     assert timings["aggregation_us"] >= 0.0
@@ -221,6 +232,10 @@ def test_coordinate_median_reports_rust_bridge_backend() -> None:
 
     np.testing.assert_allclose(aggregate, [2.0, 5.0])
     assert all(decision["weight_is_defined"] is False for decision in decisions)
+    assert all(
+        set(decision["component_scores"]) == {"norm", "direction", "sign", "temporal", "validation"}
+        for decision in decisions
+    )
     assert timings["backend"] == "rust_bridge"
 
 

@@ -12,6 +12,7 @@ chrono.workspace = true
 jsonschema = { version = "0.48.1", default-features = false }
 serde.workspace = true
 serde_json.workspace = true
+sha2 = "0.10.9"
 sqlx = { version = "0.9.0", default-features = false, features = ["runtime-tokio", "tls-rustls", "postgres", "chrono", "uuid", "json", "migrate", "macros"] }
 sysinfo = { version = "0.39.6", default-features = false, features = ["system"] }
 thiserror.workspace = true

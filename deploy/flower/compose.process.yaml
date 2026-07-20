@@ -1,0 +1,316 @@
+x-superexec-healthcheck: &superexec-healthcheck
+  test:
+    - CMD
+    - python
+    - -c
+    - >-
+      import grpc;
+      from grpc_health.v1 import health_pb2, health_pb2_grpc;
+      response = health_pb2_grpc.HealthStub(grpc.insecure_channel("127.0.0.1:8080")).Check(health_pb2.HealthCheckRequest(), timeout=2);
+      raise SystemExit(0 if response.status == health_pb2.HealthCheckResponse.SERVING else 1)
+  interval: 10s
+  timeout: 3s
+  retries: 12
+  start_period: 20s
+
+x-superexec-clientapp: &superexec-clientapp
+  build:
+    context: ../..
+    dockerfile: deploy/flower/superexec-client.Dockerfile
+    args:
+      TDAW_GIT_COMMIT: ${TDAW_GIT_COMMIT:?export the 40-character lowercase Git commit}
+      TDAW_GIT_DIRTY: ${TDAW_GIT_DIRTY:?export true or false}
+  image: tdaw/flower-superexec-client:1.32.1
+  environment:
+    TDAW_GIT_COMMIT: ${TDAW_GIT_COMMIT:?export the 40-character lowercase Git commit}
+    TDAW_GIT_DIRTY: ${TDAW_GIT_DIRTY:?export true or false}
+  restart: unless-stopped
+  stop_signal: SIGINT
+  volumes:
+    - type: bind
+      source: ${TDAW_MNIST_CACHE:-../../.data/mnist}
+      target: /app/.data/mnist
+      read_only: true
+      bind:
+        create_host_path: false
+  healthcheck: *superexec-healthcheck
+  networks:
+    - flower
+
+services:
+  superlink:
+    command:
+      - --isolation=process
+      - --database=/app/state/state.db
+      - --disable-runtime-dependency-installation
+      - --serverappio-api-address=0.0.0.0:9091
+      - --health-server-address=0.0.0.0:8080
+      - --ssl-ca-certfile=/run/secrets/flower-ca
+      - --ssl-certfile=/run/secrets/flower-server-cert
+      - --ssl-keyfile=/run/secrets/flower-server-key
+      - --enable-supernode-auth
+      - --appio-ssl-ca-certfile=/run/secrets/flower-ca
+      - --appio-ssl-certfile=/run/secrets/flower-server-cert
+      - --appio-ssl-keyfile=/run/secrets/flower-server-key
+      - --superexec-auth-secret-file=/run/secrets/server-superexec-auth
+    environment: !override
+      TDAW_GIT_COMMIT: ${TDAW_GIT_COMMIT:?export the 40-character lowercase Git commit}
+      TDAW_GIT_DIRTY: ${TDAW_GIT_DIRTY:?export true or false}
+    volumes: !override
+      - type: volume
+        source: superlink-state
+        target: /app/state
+    secrets:
+      - server-superexec-auth
+
+  supernode-00:
+    command:
+      - --superlink=superlink:9092
+      - --node-config=partition-id=0 num-partitions=5
+      - --isolation=process
+      - --clientappio-api-address=0.0.0.0:9094
+      - --health-server-address=0.0.0.0:8080
+      - --root-certificates=/run/secrets/flower-ca
+      - --auth-supernode-private-key=/run/secrets/supernode-00-key
+      - --appio-ssl-ca-certfile=/run/secrets/flower-ca
+      - --appio-ssl-certfile=/run/secrets/supernode-00-appio-cert
+      - --appio-ssl-keyfile=/run/secrets/supernode-00-appio-key
+      - --superexec-auth-secret-file=/run/secrets/supernode-00-superexec-auth
+    volumes: !override []
+    secrets:
+      - supernode-00-appio-cert
+      - supernode-00-appio-key
+      - supernode-00-superexec-auth
+
+  supernode-01:
+    command:
+      - --superlink=superlink:9092
+      - --node-config=partition-id=1 num-partitions=5
+      - --isolation=process
+      - --clientappio-api-address=0.0.0.0:9094
+      - --health-server-address=0.0.0.0:8080
+      - --root-certificates=/run/secrets/flower-ca
+      - --auth-supernode-private-key=/run/secrets/supernode-01-key
+      - --appio-ssl-ca-certfile=/run/secrets/flower-ca
+      - --appio-ssl-certfile=/run/secrets/supernode-01-appio-cert
+      - --appio-ssl-keyfile=/run/secrets/supernode-01-appio-key
+      - --superexec-auth-secret-file=/run/secrets/supernode-01-superexec-auth
+    volumes: !override []
+    secrets:
+      - supernode-01-appio-cert
+      - supernode-01-appio-key
+      - supernode-01-superexec-auth
+
+  supernode-02:
+    command:
+      - --superlink=superlink:9092
+      - --node-config=partition-id=2 num-partitions=5
+      - --isolation=process
+      - --clientappio-api-address=0.0.0.0:9094
+      - --health-server-address=0.0.0.0:8080
+      - --root-certificates=/run/secrets/flower-ca
+      - --auth-supernode-private-key=/run/secrets/supernode-02-key
+      - --appio-ssl-ca-certfile=/run/secrets/flower-ca
+      - --appio-ssl-certfile=/run/secrets/supernode-02-appio-cert
+      - --appio-ssl-keyfile=/run/secrets/supernode-02-appio-key
+      - --superexec-auth-secret-file=/run/secrets/supernode-02-superexec-auth
+    volumes: !override []
+    secrets:
+      - supernode-02-appio-cert
+      - supernode-02-appio-key
+      - supernode-02-superexec-auth
+
+  supernode-03:
+    command:
+      - --superlink=superlink:9092
+      - --node-config=partition-id=3 num-partitions=5
+      - --isolation=process
+      - --clientappio-api-address=0.0.0.0:9094
+      - --health-server-address=0.0.0.0:8080
+      - --root-certificates=/run/secrets/flower-ca
+      - --auth-supernode-private-key=/run/secrets/supernode-03-key
+      - --appio-ssl-ca-certfile=/run/secrets/flower-ca
+      - --appio-ssl-certfile=/run/secrets/supernode-03-appio-cert
+      - --appio-ssl-keyfile=/run/secrets/supernode-03-appio-key
+      - --superexec-auth-secret-file=/run/secrets/supernode-03-superexec-auth
+    volumes: !override []
+    secrets:
+      - supernode-03-appio-cert
+      - supernode-03-appio-key
+      - supernode-03-superexec-auth
+
+  supernode-04:
+    command:
+      - --superlink=superlink:9092
+      - --node-config=partition-id=4 num-partitions=5
+      - --isolation=process
+      - --clientappio-api-address=0.0.0.0:9094
+      - --health-server-address=0.0.0.0:8080
+      - --root-certificates=/run/secrets/flower-ca
+      - --auth-supernode-private-key=/run/secrets/supernode-04-key
+      - --appio-ssl-ca-certfile=/run/secrets/flower-ca
+      - --appio-ssl-certfile=/run/secrets/supernode-04-appio-cert
+      - --appio-ssl-keyfile=/run/secrets/supernode-04-appio-key
+      - --superexec-auth-secret-file=/run/secrets/supernode-04-superexec-auth
+    volumes: !override []
+    secrets:
+      - supernode-04-appio-cert
+      - supernode-04-appio-key
+      - supernode-04-superexec-auth
+
+  superexec-serverapp:
+    build:
+      context: ../..
+      dockerfile: deploy/flower/superexec-server.Dockerfile
+      args:
+        TDAW_GIT_COMMIT: ${TDAW_GIT_COMMIT:?export the 40-character lowercase Git commit}
+        TDAW_GIT_DIRTY: ${TDAW_GIT_DIRTY:?export true or false}
+    image: tdaw/flower-superexec-server:1.32.1
+    command:
+      - --plugin-type=serverapp
+      - --appio-api-address=superlink:9091
+      - --root-certificates=/run/secrets/flower-ca
+      - --superexec-auth-secret-file=/run/secrets/server-superexec-auth
+      - --health-server-address=0.0.0.0:8080
+    environment:
+      TDAW_FLOWER_RUN_REGISTRY: /app/run-registry
+      TDAW_GIT_COMMIT: ${TDAW_GIT_COMMIT:?export the 40-character lowercase Git commit}
+      TDAW_GIT_DIRTY: ${TDAW_GIT_DIRTY:?export true or false}
+    restart: unless-stopped
+    stop_signal: SIGINT
+    depends_on:
+      superlink:
+        condition: service_healthy
+    volumes:
+      - type: bind
+        source: ${TDAW_DATA_DIR:-../../.data}/runs
+        target: /app/artifacts
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${TDAW_DATA_DIR:-../../.data}/flower/run-registry
+        target: /app/run-registry
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${TDAW_MNIST_CACHE:-../../.data/mnist}
+        target: /app/.data/mnist
+        read_only: true
+        bind:
+          create_host_path: false
+    secrets:
+      - flower-ca
+      - server-superexec-auth
+    healthcheck: *superexec-healthcheck
+    networks:
+      - flower
+
+  superexec-clientapp-00:
+    <<: *superexec-clientapp
+    command:
+      - --plugin-type=clientapp
+      - --appio-api-address=supernode-00:9094
+      - --root-certificates=/run/secrets/flower-ca
+      - --superexec-auth-secret-file=/run/secrets/supernode-00-superexec-auth
+      - --health-server-address=0.0.0.0:8080
+    depends_on:
+      supernode-00:
+        condition: service_healthy
+    secrets:
+      - flower-ca
+      - supernode-00-superexec-auth
+
+  superexec-clientapp-01:
+    <<: *superexec-clientapp
+    command:
+      - --plugin-type=clientapp
+      - --appio-api-address=supernode-01:9094
+      - --root-certificates=/run/secrets/flower-ca
+      - --superexec-auth-secret-file=/run/secrets/supernode-01-superexec-auth
+      - --health-server-address=0.0.0.0:8080
+    depends_on:
+      supernode-01:
+        condition: service_healthy
+    secrets:
+      - flower-ca
+      - supernode-01-superexec-auth
+
+  superexec-clientapp-02:
+    <<: *superexec-clientapp
+    command:
+      - --plugin-type=clientapp
+      - --appio-api-address=supernode-02:9094
+      - --root-certificates=/run/secrets/flower-ca
+      - --superexec-auth-secret-file=/run/secrets/supernode-02-superexec-auth
+      - --health-server-address=0.0.0.0:8080
+    depends_on:
+      supernode-02:
+        condition: service_healthy
+    secrets:
+      - flower-ca
+      - supernode-02-superexec-auth
+
+  superexec-clientapp-03:
+    <<: *superexec-clientapp
+    command:
+      - --plugin-type=clientapp
+      - --appio-api-address=supernode-03:9094
+      - --root-certificates=/run/secrets/flower-ca
+      - --superexec-auth-secret-file=/run/secrets/supernode-03-superexec-auth
+      - --health-server-address=0.0.0.0:8080
+    depends_on:
+      supernode-03:
+        condition: service_healthy
+    secrets:
+      - flower-ca
+      - supernode-03-superexec-auth
+
+  superexec-clientapp-04:
+    <<: *superexec-clientapp
+    command:
+      - --plugin-type=clientapp
+      - --appio-api-address=supernode-04:9094
+      - --root-certificates=/run/secrets/flower-ca
+      - --superexec-auth-secret-file=/run/secrets/supernode-04-superexec-auth
+      - --health-server-address=0.0.0.0:8080
+    depends_on:
+      supernode-04:
+        condition: service_healthy
+    secrets:
+      - flower-ca
+      - supernode-04-superexec-auth
+
+secrets:
+  server-superexec-auth:
+    file: ./secrets/server-superexec-auth
+  supernode-00-appio-cert:
+    file: ./secrets/supernode-00-appio.pem
+  supernode-00-appio-key:
+    file: ./secrets/supernode-00-appio.key
+  supernode-00-superexec-auth:
+    file: ./secrets/supernode-00-superexec-auth
+  supernode-01-appio-cert:
+    file: ./secrets/supernode-01-appio.pem
+  supernode-01-appio-key:
+    file: ./secrets/supernode-01-appio.key
+  supernode-01-superexec-auth:
+    file: ./secrets/supernode-01-superexec-auth
+  supernode-02-appio-cert:
+    file: ./secrets/supernode-02-appio.pem
+  supernode-02-appio-key:
+    file: ./secrets/supernode-02-appio.key
+  supernode-02-superexec-auth:
+    file: ./secrets/supernode-02-superexec-auth
+  supernode-03-appio-cert:
+    file: ./secrets/supernode-03-appio.pem
+  supernode-03-appio-key:
+    file: ./secrets/supernode-03-appio.key
+  supernode-03-superexec-auth:
+    file: ./secrets/supernode-03-superexec-auth
+  supernode-04-appio-cert:
+    file: ./secrets/supernode-04-appio.pem
+  supernode-04-appio-key:
+    file: ./secrets/supernode-04-appio.key
+  supernode-04-superexec-auth:
+    file: ./secrets/supernode-04-superexec-auth

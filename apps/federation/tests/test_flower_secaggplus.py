@@ -39,6 +39,7 @@ from tdaw_fl.flower.server_app import main
 from tdaw_fl.model import TrainMetrics, build_model, model_vector
 
 RUN_ID = "76ea8267-2663-413c-890e-d3c206e3b168"
+FLOWER_RUN_ID = (1 << 53) + 1
 EVENT_SCHEMA = Path(__file__).parents[3] / "schemas" / "event.schema.json"
 
 
@@ -374,7 +375,7 @@ def test_secaggplus_server_emits_only_aggregate_observations(
     (registry / f"{RUN_ID}.json").write_text(json.dumps(registration), encoding="utf-8")
     monkeypatch.setenv(RUN_REGISTRY_ENV, str(registry))
     context = Context(
-        run_id=91,
+        run_id=FLOWER_RUN_ID,
         node_id=0,
         node_config={},
         state=RecordDict(),
@@ -385,6 +386,7 @@ def test_secaggplus_server_emits_only_aggregate_observations(
 
     run_dir = artifacts / RUN_ID
     summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
+    environment = json.loads((run_dir / "environment.json").read_text(encoding="utf-8"))
     events = [
         json.loads(line)
         for line in (run_dir / "events.jsonl").read_text(encoding="utf-8").splitlines()
@@ -396,11 +398,14 @@ def test_secaggplus_server_emits_only_aggregate_observations(
 
     assert summary["status"] == "completed"
     assert summary["observability"] == "aggregate_only"
+    assert summary["flower"]["run_id"] == str(FLOWER_RUN_ID)
+    assert environment["flower"]["flower_run_id"] == str(FLOWER_RUN_ID)
     assert "malicious_client_ids" not in summary
     assert not (run_dir / "malicious-clients.json").exists()
     assert (run_dir / "malicious-clients.private.json").is_file()
     assert "client_decision" not in event_types
     assert started["payload"]["observability"] == "aggregate_only"
+    assert started["payload"]["flower_run_id"] == str(FLOWER_RUN_ID)
     assert started["payload"]["secure_aggregation"]["protocol"] == "SecAgg+"
     assert payload["observability"] == "aggregate_only"
     assert payload["aggregation_backend"] == "flower_secaggplus"

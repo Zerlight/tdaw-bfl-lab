@@ -1,0 +1,90 @@
+[run]
+name = "final-temporal-fingerprint-only"
+seed = 20260721
+output_dir = ".data/final-matrices/runs"
+
+[model]
+kind = "mlp_mnist"
+hidden_dim = 128
+
+[data]
+root = ".data/mnist"
+num_clients = 10
+partition = "iid"
+dirichlet_alpha = 1.0
+validation_size = 500
+train_subset_size = 10000
+test_subset_size = 3000
+min_client_samples = 100
+
+[training]
+rounds = 20
+client_fraction = 1.0
+local_epochs = 1
+batch_size = 64
+learning_rate = 0.05
+
+[aggregation]
+method = "tdaw"
+tdaw_variant = "fingerprint_only"
+trim_fraction = 0.2
+server_validation = true
+low_weight_threshold = 0.01
+
+[aggregation.tdaw.scoring]
+epsilon = 1.0e-12
+min_finite_ratio = 1.0
+absolute_max_norm = 1000000.0
+reject_zero_norm = false
+norm_z_soft = 2.5
+norm_z_scale = 1.5
+min_cosine = 0.0
+cosine_span = 1.0
+min_sign_agreement = 0.45
+sign_span = 0.45
+temporal_soft = 0.75
+temporal_scale = 1.0
+validation_loss_soft = 0.0
+validation_loss_scale = 0.1
+norm_weight = 1.0
+direction_weight = 1.0
+sign_weight = 1.0
+temporal_weight = 0.0
+validation_weight = 1.25
+reject_threshold = 0.80
+min_rounds_before_soft_reject = 0
+
+[aggregation.tdaw.temporal]
+rho = 0.0
+worsening_penalty = 0.0
+recovery_bonus = 0.0
+initial_trust = 0.70
+
+[aggregation.tdaw.weighting]
+sample_power = 1.0
+trust_weight = 2.0
+anomaly_weight = 3.0
+temperature = 1.0
+max_weight = 0.25
+fallback_keep_best = true
+
+[aggregation.tdaw.aggregate]
+clip_factor = 2.0
+epsilon = 1.0e-12
+trimmed_fraction = 0.2
+
+[attack]
+kind = "sign_flip"
+fraction = 0.20
+scale = 5.0
+gaussian_std = 1.0
+label_shift = 1
+start_round = 3
+period = 4
+active_rounds = 2
+
+[execution]
+mode = "local-research"
+device = "cpu"
+allow_python_fallback = false
+emit_stdout_events = false

@@ -14,6 +14,7 @@ from tdaw_fl.seeding import derived_seed
 
 EVENT_SCHEMA = Path(__file__).parents[3] / "schemas" / "event.schema.json"
 RUN_ID = "b0dbfb68-7b4a-4bd8-96a3-94b4b874e036"
+FLOWER_RUN_ID = "9007199254740993"
 
 
 def _write_json(path: Path, value: Any) -> None:
@@ -151,6 +152,7 @@ def _make_secaggplus_run(run_dir: Path) -> None:
     payload["configuration_hash"] = hash_json(resolved_config)
     payload["partition_manifest_hash"] = manifest["manifest_sha256"]
     payload["mode"] = "flower-secaggplus"
+    payload["flower_run_id"] = FLOWER_RUN_ID
     payload["observability"] = "aggregate_only"
     payload["aggregation_variant"] = None
     payload.pop("low_weight_threshold")
@@ -168,11 +170,96 @@ def _read_json(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def _baseline_client_decision() -> dict[str, Any]:
+    return {
+        "schema_version": "2.0.0",
+        "event_id": "113962b4-196f-4d7f-b9ce-fccf60c46b43",
+        "run_id": RUN_ID,
+        "timestamp_utc": "2026-07-18T01:02:03Z",
+        "event_type": "client_decision",
+        "round": 1,
+        "payload": {
+            "client_id": "client-00",
+            "sample_count": 2,
+            "is_malicious_ground_truth": False,
+            "is_configured_malicious_client": False,
+            "attack_type_ground_truth": "none",
+            "accepted": True,
+            "reason_codes": [],
+            "fingerprint": None,
+            "component_scores": {
+                "norm": 0.0,
+                "direction": 0.0,
+                "sign": 0.0,
+                "temporal": 0.0,
+                "validation": 0.0,
+            },
+            "anomaly_score": 0.0,
+            "anomaly_innovation": 0.0,
+            "trust": 1.0,
+            "weight": 1.0,
+            "weight_is_defined": True,
+            "training": {},
+        },
+    }
+
+
 def test_verifies_complete_consistent_run(tmp_path: Path) -> None:
     run_dir = tmp_path / "run"
     _make_run(run_dir)
 
     verify_run_artifacts(run_dir, EVENT_SCHEMA)
+
+
+@pytest.mark.parametrize("mode", ["flower-visible", "flower-secaggplus"])
+@pytest.mark.parametrize("invalid_id", ["missing", "numeric", "noncanonical"])
+def test_rejects_invalid_flower_run_id(tmp_path: Path, mode: str, invalid_id: str) -> None:
+    run_dir = tmp_path / "run"
+    if mode == "flower-secaggplus":
+        _make_secaggplus_run(run_dir)
+    else:
+        _make_run(run_dir)
+
+    lines = (run_dir / "events.jsonl").read_text(encoding="utf-8").splitlines()
+    started = json.loads(lines[0])
+    started["payload"]["mode"] = mode
+    if invalid_id == "missing":
+        started["payload"].pop("flower_run_id", None)
+    elif invalid_id == "numeric":
+        started["payload"]["flower_run_id"] = int(FLOWER_RUN_ID)
+    else:
+        started["payload"]["flower_run_id"] = f"0{FLOWER_RUN_ID}"
+    lines[0] = json.dumps(started)
+    (run_dir / "events.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    with pytest.raises(ArtifactVerificationError, match="flower_run_id"):
+        verify_run_artifacts(run_dir, EVENT_SCHEMA)
+
+
+def test_verifies_baseline_client_decision_with_zero_components(tmp_path: Path) -> None:
+    run_dir = tmp_path / "run"
+    _make_run(run_dir)
+    events = (run_dir / "events.jsonl").read_text(encoding="utf-8").splitlines()
+    events.insert(1, json.dumps(_baseline_client_decision()))
+    (run_dir / "events.jsonl").write_text("\n".join(events) + "\n", encoding="utf-8")
+
+    verify_run_artifacts(run_dir, EVENT_SCHEMA)
+
+
+def test_rejects_baseline_client_decision_missing_component(tmp_path: Path) -> None:
+    run_dir = tmp_path / "run"
+    _make_run(run_dir)
+    decision = _baseline_client_decision()
+    del decision["payload"]["component_scores"]["norm"]
+    events = (run_dir / "events.jsonl").read_text(encoding="utf-8").splitlines()
+    events.insert(1, json.dumps(decision))
+    (run_dir / "events.jsonl").write_text("\n".join(events) + "\n", encoding="utf-8")
+
+    with pytest.raises(
+        ArtifactVerificationError,
+        match=r"component_scores.*norm.*required",
+    ):
+        verify_run_artifacts(run_dir, EVENT_SCHEMA)
 
 
 def test_verifies_secaggplus_run_with_private_malicious_client_artifact(
@@ -288,7 +375,13 @@ def test_rejects_valid_client_decision_event_for_secaggplus_run(tmp_path: Path) 
             "accepted": True,
             "reason_codes": [],
             "fingerprint": None,
-            "component_scores": {},
+            "component_scores": {
+                "norm": 0.0,
+                "direction": 0.0,
+                "sign": 0.0,
+                "temporal": 0.0,
+                "validation": 0.0,
+            },
             "anomaly_score": 0.0,
             "anomaly_innovation": 0.0,
             "trust": 1.0,

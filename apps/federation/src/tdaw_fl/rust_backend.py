@@ -210,7 +210,13 @@ def aggregate_baseline(
         {
             "client_id": f"__index_{index}",
             "sample_count": int(sample_counts[index]),
-            "component_scores": {},
+            "component_scores": {
+                "norm": 0.0,
+                "direction": 0.0,
+                "sign": 0.0,
+                "temporal": 0.0,
+                "validation": 0.0,
+            },
             "anomaly_score": 0.0,
             "anomaly_innovation": 0.0,
             "trust": 1.0,

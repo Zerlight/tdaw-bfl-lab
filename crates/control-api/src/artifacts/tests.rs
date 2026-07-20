@@ -417,11 +417,9 @@ fn client_projection_rejects_values_outside_openapi_ranges() {
         .artifacts()
         .clients(1)
         .expect_err("reject out-of-range component score");
-    assert!(
-        component_error
-            .to_string()
-            .contains("component_scores.norm")
-    );
+    let component_message = component_error.to_string();
+    assert!(component_message.contains("validating event schema"));
+    assert!(component_message.contains("/payload/component_scores/norm"));
 
     payload["component_scores"]["norm"] = json!(0.0);
     payload["fingerprint"] = json!({"finite_ratio": 2.0});
@@ -480,6 +478,47 @@ fn client_projection_cannot_return_model_updates() {
     assert_eq!(clients[0].client_id, "client-03");
     assert!(!encoded.contains("model_update"));
     assert!(!encoded.contains("training"));
+}
+
+#[test]
+fn baseline_client_decision_with_zero_component_scores_decodes() {
+    let test_run = TestRun::new();
+    test_run.write_events(&[event(
+        "client_decision",
+        Some(1),
+        json!({
+            "client_id": "client-00",
+            "sample_count": 50,
+            "is_malicious_ground_truth": false,
+            "is_configured_malicious_client": false,
+            "attack_type_ground_truth": "none",
+            "accepted": true,
+            "reason_codes": [],
+            "component_scores": {
+                "norm": 0.0,
+                "direction": 0.0,
+                "sign": 0.0,
+                "temporal": 0.0,
+                "validation": 0.0,
+            },
+            "anomaly_score": 0.0,
+            "anomaly_innovation": 0.0,
+            "trust": 1.0,
+            "weight": 1.0,
+            "weight_is_defined": true,
+            "fingerprint": null,
+            "training": {},
+        }),
+    )]);
+
+    let clients = test_run.artifacts().clients(1).expect("query clients");
+
+    assert_eq!(clients.len(), 1);
+    assert_eq!(clients[0].component_scores.norm, 0.0);
+    assert_eq!(clients[0].component_scores.direction, 0.0);
+    assert_eq!(clients[0].component_scores.sign, 0.0);
+    assert_eq!(clients[0].component_scores.temporal, 0.0);
+    assert_eq!(clients[0].component_scores.validation, 0.0);
 }
 
 #[test]

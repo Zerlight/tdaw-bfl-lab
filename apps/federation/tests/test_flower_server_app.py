@@ -19,6 +19,7 @@ from tdaw_fl.flower.server_app import main
 from tdaw_fl.model import build_model, model_vector
 
 RUN_ID = "4d526f86-3cf7-48d2-b28f-b063aa749c10"
+FLOWER_RUN_ID = (1 << 53) + 1
 
 
 class InProcessFlowerGrid:
@@ -138,7 +139,7 @@ def test_small_flower_message_simulation_completes_with_shared_client_runtime(
     (registry / f"{RUN_ID}.json").write_text(json.dumps(registration), encoding="utf-8")
     monkeypatch.setenv(RUN_REGISTRY_ENV, str(registry))
     context = Context(
-        run_id=91,
+        run_id=FLOWER_RUN_ID,
         node_id=0,
         node_config={},
         state=RecordDict(),
@@ -149,6 +150,7 @@ def test_small_flower_message_simulation_completes_with_shared_client_runtime(
 
     run_dir = artifacts / RUN_ID
     summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
+    environment = json.loads((run_dir / "environment.json").read_text(encoding="utf-8"))
     events = [
         json.loads(line)
         for line in (run_dir / "events.jsonl").read_text(encoding="utf-8").splitlines()
@@ -157,10 +159,13 @@ def test_small_flower_message_simulation_completes_with_shared_client_runtime(
 
     assert summary["status"] == "completed"
     assert summary["mode"] == "flower-visible"
+    assert summary["flower"]["run_id"] == str(FLOWER_RUN_ID)
+    assert environment["flower"]["flower_run_id"] == str(FLOWER_RUN_ID)
     assert len(summary["rounds"]) == 1
     expected_model_bytes = model_vector(build_model(4)).nbytes
     assert summary["rounds"][0]["approximate_communication_bytes"] == (2 * 2 * expected_model_bytes)
     assert events[0]["event_type"] == "run_started"
+    assert events[0]["payload"]["flower_run_id"] == str(FLOWER_RUN_ID)
     assert events[-1]["event_type"] == "run_completed"
     assert sum(event["event_type"] == "client_decision" for event in events) == 2
     assert [node["observed_node_id"] for node in node_manifest["nodes"]] == ["301", "502"]

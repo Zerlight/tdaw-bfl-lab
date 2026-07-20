@@ -1,0 +1,46 @@
+[run]
+name = "flower-visible-smoke-fedavg-signflip"
+seed = 20260717
+output_dir = ".data/runs"
+
+[model]
+kind = "mlp_mnist"
+hidden_dim = 64
+
+[data]
+root = ".data/mnist"
+num_clients = 5
+partition = "iid"
+dirichlet_alpha = 1.0
+validation_size = 256
+train_subset_size = 2500
+test_subset_size = 1000
+min_client_samples = 100
+
+[training]
+rounds = 1
+client_fraction = 1.0
+local_epochs = 1
+batch_size = 64
+learning_rate = 0.05
+
+[aggregation]
+method = "fedavg"
+trim_fraction = 0.2
+server_validation = false
+
+[attack]
+kind = "sign_flip"
+fraction = 0.20
+scale = 5.0
+gaussian_std = 1.0
+label_shift = 1
+start_round = 1
+period = 1
+active_rounds = 1
+
+[execution]
+mode = "flower-visible"
+device = "cpu"
+allow_python_fallback = false
+emit_stdout_events = true

@@ -1,0 +1,114 @@
+{
+  "schema_version": "1.0.0",
+  "matrix_id": "final-temporal-onoff-v1",
+  "research_question": "How do current-round fingerprint weighting, client-history memory, and anomaly-innovation hysteresis compare with FedAvg on utility and malicious-weight suppression in one fixed on-off sign-flip setting?",
+  "event_schema": "schemas/event.schema.json",
+  "seeds": [20260721, 20260722, 20260723],
+  "conditions": [
+    {
+      "id": "fedavg",
+      "label": "FedAvg",
+      "config": "configs/final-temporal-fedavg.toml",
+      "aggregation_method": "fedavg",
+      "aggregation_variant": null
+    },
+    {
+      "id": "fingerprint-only",
+      "label": "Fingerprint only",
+      "config": "configs/final-temporal-fingerprint-only.toml",
+      "aggregation_method": "tdaw",
+      "aggregation_variant": "fingerprint_only"
+    },
+    {
+      "id": "temporal-ema",
+      "label": "Temporal EMA",
+      "config": "configs/final-temporal-ema.toml",
+      "aggregation_method": "tdaw",
+      "aggregation_variant": "temporal_ema"
+    },
+    {
+      "id": "full-hysteresis",
+      "label": "Full hysteresis",
+      "config": "configs/final-temporal-full.toml",
+      "aggregation_method": "tdaw",
+      "aggregation_variant": "full"
+    }
+  ],
+  "primary_metrics": [
+    "final_accuracy",
+    "mean_test_accuracy",
+    "mean_active_malicious_weight_mass",
+    "mean_fpr",
+    "mean_oracle_honest_mean_distance"
+  ],
+  "frozen_scope": {
+    "config": {
+      "model": {
+        "kind": "mlp_mnist"
+      },
+      "data": {
+        "root": ".data/mnist",
+        "num_clients": 10,
+        "partition": "iid"
+      },
+      "training": {
+        "rounds": 20,
+        "client_fraction": 1.0
+      },
+      "aggregation": {
+        "server_validation": true
+      },
+      "attack": {
+        "kind": "sign_flip",
+        "fraction": 0.2,
+        "scale": 5.0,
+        "start_round": 3,
+        "period": 4,
+        "active_rounds": 2
+      },
+      "execution": {
+        "mode": "local-research"
+      }
+    },
+    "derived": {
+      "clients_per_round": 10
+    }
+  },
+  "experiment_source": {
+    "fingerprint_algorithm": "sha256-git-ls-tree-v1",
+    "paths": [
+      "Cargo.lock",
+      "Cargo.toml",
+      "apps/federation/pyproject.toml",
+      "apps/federation/src",
+      "apps/federation/uv.lock",
+      "configs/final-temporal-ema.toml",
+      "configs/final-temporal-fedavg.toml",
+      "configs/final-temporal-fingerprint-only.toml",
+      "configs/final-temporal-full.toml",
+      "configs/final-temporal-matrix.json",
+      "crates/tdaw-core/Cargo.toml",
+      "crates/tdaw-core/src",
+      "crates/tdaw-py/Cargo.toml",
+      "crates/tdaw-py/pyproject.toml",
+      "crates/tdaw-py/src",
+      "mise.toml",
+      "schemas/event.schema.json",
+      "schemas/experiment.schema.json",
+      "scripts/__init__.py",
+      "scripts/analyze_final_matrix.py",
+      "scripts/final_matrix_metrics.py",
+      "scripts/final_matrix_outputs.py",
+      "scripts/final_matrix_provenance.py",
+      "scripts/final_matrix_spec.py",
+      "scripts/run_final_matrix.py"
+    ]
+  },
+  "excluded_from_this_matrix": [
+    "attack-family sweep",
+    "malicious-fraction sweep",
+    "non-IID sweep",
+    "Flower deployment modes",
+    "detector retuning"
+  ]
+}

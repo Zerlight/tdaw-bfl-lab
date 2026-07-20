@@ -1,0 +1,47 @@
+[run]
+name = "final-temporal-fedavg"
+seed = 20260721
+output_dir = ".data/final-matrices/runs"
+
+[model]
+kind = "mlp_mnist"
+hidden_dim = 128
+
+[data]
+root = ".data/mnist"
+num_clients = 10
+partition = "iid"
+dirichlet_alpha = 1.0
+validation_size = 500
+train_subset_size = 10000
+test_subset_size = 3000
+min_client_samples = 100
+
+[training]
+rounds = 20
+client_fraction = 1.0
+local_epochs = 1
+batch_size = 64
+learning_rate = 0.05
+
+[aggregation]
+method = "fedavg"
+trim_fraction = 0.2
+server_validation = true
+low_weight_threshold = 0.01
+
+[attack]
+kind = "sign_flip"
+fraction = 0.20
+scale = 5.0
+gaussian_std = 1.0
+label_shift = 1
+start_round = 3
+period = 4
+active_rounds = 2
+
+[execution]
+mode = "local-research"
+device = "cpu"
+allow_python_fallback = false
+emit_stdout_events = false

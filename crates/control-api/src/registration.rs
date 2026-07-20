@@ -1,17 +1,81 @@
 //! Server-only Flower run registration materialization.
 
+mod evidence;
+
 use std::collections::BTreeSet;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use thiserror::Error;
 use uuid::Uuid;
 
+#[cfg(test)]
+use self::evidence::is_sha256;
+use self::evidence::{
+    DeploymentEvidence, ExpectedDeployment, sha256_hex, validate_deployment_evidence,
+};
+
 const REGISTRATION_SCHEMA_VERSION: &str = "1.0.0";
 const MAX_TRANSPORT_MAP_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_DEPLOYMENT_EVIDENCE_BYTES: u64 = 2 * 1024 * 1024;
+const SUBPROCESS_TOPOLOGY_MANIFEST: &str = "deploy/flower/topology.json";
+const PROCESS_TOPOLOGY_MANIFEST: &str = "deploy/flower/topology.process.json";
+
+/// Flower app-process isolation selected for one deployment condition.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FlowerIsolationMode {
+    /// SuperLink and SuperNodes start colocated SuperExec subprocesses.
+    Subprocess,
+    /// External SuperExec services run ServerApps and ClientApps.
+    Process,
+}
+
+impl FlowerIsolationMode {
+    fn topology_manifest(self) -> &'static str {
+        match self {
+            Self::Subprocess => SUBPROCESS_TOPOLOGY_MANIFEST,
+            Self::Process => PROCESS_TOPOLOGY_MANIFEST,
+        }
+    }
+
+    /// Returns the ignored capture filename associated with this isolation profile.
+    pub fn deployment_evidence_file_name(self) -> &'static str {
+        match self {
+            Self::Subprocess => "deployment-evidence.subprocess.json",
+            Self::Process => "deployment-evidence.process.json",
+        }
+    }
+
+    /// Returns the authenticated transport-map filename for this isolation profile.
+    pub fn transport_map_file_name(self) -> &'static str {
+        match self {
+            Self::Subprocess => "transport-node-map.json",
+            Self::Process => "transport-node-map.process.json",
+        }
+    }
+}
+
+impl FromStr for FlowerIsolationMode {
+    type Err = ParseFlowerIsolationModeError;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match value {
+            "subprocess" => Ok(Self::Subprocess),
+            "process" => Ok(Self::Process),
+            _ => Err(ParseFlowerIsolationModeError(value.to_owned())),
+        }
+    }
+}
+
+/// Error returned for an unsupported Flower isolation mode.
+#[derive(Debug, Error)]
+#[error("unsupported Flower isolation mode {0:?}; expected 'subprocess' or 'process'")]
+pub struct ParseFlowerIsolationModeError(String);
 
 /// Trusted filesystem and container-path settings for Flower registration.
 #[derive(Clone, Debug)]
@@ -20,10 +84,14 @@ pub struct FlowerRegistrationSettings {
     pub registry_directory: PathBuf,
     /// Host-side authenticated transport map produced during provisioning.
     pub transport_map_path: PathBuf,
+    /// Sanitized capture of the running authenticated Flower deployment.
+    pub deployment_evidence_path: PathBuf,
     /// Artifact root as seen inside the SuperLink container.
     pub container_artifact_root: PathBuf,
     /// Flower version expected by the pinned deployment.
     pub flower_version: String,
+    /// App-process isolation used by the already-running federation.
+    pub isolation_mode: FlowerIsolationMode,
 }
 
 /// Materializes run descriptors consumed only by the trusted ServerApp.
@@ -36,10 +104,12 @@ impl FlowerRegistrationWriter {
     /// Creates a writer from trusted control-plane settings.
     pub fn new(settings: FlowerRegistrationSettings) -> Result<Self, RegistrationError> {
         if !settings.registry_directory.is_absolute()
+            || !settings.transport_map_path.is_absolute()
+            || !settings.deployment_evidence_path.is_absolute()
             || !settings.container_artifact_root.is_absolute()
         {
             return Err(RegistrationError::InvalidSettings(
-                "registry_directory and container_artifact_root must be absolute",
+                "registry_directory, transport_map_path, deployment_evidence_path, and container_artifact_root must be absolute",
             ));
         }
         if settings.flower_version.is_empty() {
@@ -75,12 +145,30 @@ impl FlowerRegistrationWriter {
             .ok_or(RegistrationError::InvalidConfig(
                 "data.num_clients must be a positive integer",
             ))?;
-        let transport_map = self.read_transport_map()?;
-        let nodes = validate_transport_map(
+        let (transport_map, transport_map_sha256) = self.read_transport_map()?;
+        let validated_map = validate_transport_map(
             transport_map,
             num_clients,
             self.settings.flower_version.as_str(),
+            self.settings.isolation_mode.topology_manifest(),
         )?;
+        let (deployment_evidence, evidence_sha256) = self.read_deployment_evidence()?;
+        let expected_deployment = ExpectedDeployment {
+            num_clients,
+            flower_version: self.settings.flower_version.as_str(),
+            isolation_mode: self.settings.isolation_mode,
+            topology_manifest: self.settings.isolation_mode.topology_manifest(),
+            transport_map_name: self
+                .settings
+                .transport_map_path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .ok_or(RegistrationError::InvalidSettings(
+                    "transport_map_path must end in a UTF-8 filename",
+                ))?,
+            transport_map_sha256: &transport_map_sha256,
+        };
+        validate_deployment_evidence(&deployment_evidence, &expected_deployment)?;
         let artifact_path = self.container_artifact_path(project_run_id);
         let registration = RunRegistration {
             schema_version: REGISTRATION_SCHEMA_VERSION,
@@ -88,10 +176,11 @@ impl FlowerRegistrationWriter {
             artifact_path,
             experiment_config,
             identity_mode: "manifest",
-            nodes,
+            nodes: validated_map.nodes,
             deployment: DeploymentRecord {
                 flower_version: self.settings.flower_version.clone(),
-                isolation_mode: "subprocess",
+                isolation_mode: self.settings.isolation_mode,
+                topology_manifest: validated_map.topology_manifest,
                 transport_map: self
                     .settings
                     .transport_map_path
@@ -99,6 +188,9 @@ impl FlowerRegistrationWriter {
                     .and_then(|name| name.to_str())
                     .unwrap_or("transport-node-map.json")
                     .to_owned(),
+                node_count: num_clients,
+                evidence_sha256,
+                evidence: deployment_evidence,
             },
         };
         let bytes =
@@ -111,7 +203,7 @@ impl FlowerRegistrationWriter {
         Ok(target)
     }
 
-    fn read_transport_map(&self) -> Result<TransportMap, RegistrationError> {
+    fn read_transport_map(&self) -> Result<(TransportMap, String), RegistrationError> {
         let metadata = fs::metadata(&self.settings.transport_map_path).map_err(|source| {
             RegistrationError::Filesystem(
                 "read transport map metadata",
@@ -131,7 +223,36 @@ impl FlowerRegistrationWriter {
                 source,
             )
         })?;
-        serde_json::from_slice(&bytes).map_err(RegistrationError::ParseTransportMap)
+        let hash = sha256_hex(&bytes);
+        let transport_map =
+            serde_json::from_slice(&bytes).map_err(RegistrationError::ParseTransportMap)?;
+        Ok((transport_map, hash))
+    }
+
+    fn read_deployment_evidence(&self) -> Result<(DeploymentEvidence, String), RegistrationError> {
+        let metadata = fs::metadata(&self.settings.deployment_evidence_path).map_err(|source| {
+            RegistrationError::Filesystem(
+                "read deployment evidence metadata",
+                self.settings.deployment_evidence_path.clone(),
+                source,
+            )
+        })?;
+        if !metadata.is_file() || metadata.len() > MAX_DEPLOYMENT_EVIDENCE_BYTES {
+            return Err(RegistrationError::InvalidDeploymentEvidence(
+                "deployment evidence must be a regular JSON file no larger than 2 MiB".to_owned(),
+            ));
+        }
+        let bytes = fs::read(&self.settings.deployment_evidence_path).map_err(|source| {
+            RegistrationError::Filesystem(
+                "read deployment evidence",
+                self.settings.deployment_evidence_path.clone(),
+                source,
+            )
+        })?;
+        let hash = sha256_hex(&bytes);
+        let evidence =
+            serde_json::from_slice(&bytes).map_err(RegistrationError::ParseDeploymentEvidence)?;
+        Ok((evidence, hash))
     }
 }
 
@@ -147,12 +268,18 @@ pub enum RegistrationError {
     /// The provisioned map is missing, inconsistent, or still a template.
     #[error("invalid authenticated Flower transport map: {0}")]
     InvalidTransportMap(String),
+    /// The deployment capture is missing, inconsistent, or unsafe to record.
+    #[error("invalid Flower deployment evidence: {0}")]
+    InvalidDeploymentEvidence(String),
     /// A control-plane filesystem operation failed.
     #[error("failed to {0} {1}: {2}")]
     Filesystem(&'static str, PathBuf, #[source] std::io::Error),
     /// The transport map is not valid typed JSON.
     #[error("unable to decode authenticated Flower transport map: {0}")]
     ParseTransportMap(#[source] serde_json::Error),
+    /// The deployment evidence is not valid typed JSON.
+    #[error("unable to decode Flower deployment evidence: {0}")]
+    ParseDeploymentEvidence(#[source] serde_json::Error),
     /// The generated registration could not be serialized.
     #[error("unable to serialize Flower run registration: {0}")]
     Serialize(#[source] serde_json::Error),
@@ -198,15 +325,25 @@ struct RegisteredNode {
 #[derive(Debug, Serialize)]
 struct DeploymentRecord {
     flower_version: String,
-    isolation_mode: &'static str,
+    isolation_mode: FlowerIsolationMode,
+    topology_manifest: String,
     transport_map: String,
+    node_count: usize,
+    evidence_sha256: String,
+    evidence: DeploymentEvidence,
+}
+
+struct ValidatedTransportMap {
+    topology_manifest: String,
+    nodes: Vec<RegisteredNode>,
 }
 
 fn validate_transport_map(
     transport_map: TransportMap,
     num_clients: usize,
     expected_flower_version: &str,
-) -> Result<Vec<RegisteredNode>, RegistrationError> {
+    expected_topology_manifest: &str,
+) -> Result<ValidatedTransportMap, RegistrationError> {
     if transport_map.schema_version != REGISTRATION_SCHEMA_VERSION {
         return Err(RegistrationError::InvalidTransportMap(format!(
             "unsupported schema_version {:?}",
@@ -217,6 +354,12 @@ fn validate_transport_map(
         return Err(RegistrationError::InvalidTransportMap(format!(
             "expected Flower {expected_flower_version}, found {}",
             transport_map.flower_version
+        )));
+    }
+    if transport_map.topology_manifest != expected_topology_manifest {
+        return Err(RegistrationError::InvalidTransportMap(format!(
+            "isolation profile requires topology_manifest {expected_topology_manifest:?}, found {:?}",
+            transport_map.topology_manifest
         )));
     }
     if transport_map.topology_manifest.is_empty() || transport_map.nodes.len() != num_clients {
@@ -267,7 +410,10 @@ fn validate_transport_map(
         ));
     }
     registered.sort_by_key(|node| node.partition_id);
-    Ok(registered)
+    Ok(ValidatedTransportMap {
+        topology_manifest: transport_map.topology_manifest,
+        nodes: registered,
+    })
 }
 
 fn contains_forbidden_control_key(value: &Value) -> bool {
@@ -315,80 +461,4 @@ fn write_atomic_new(target: &Path, bytes: &[u8]) -> Result<(), RegistrationError
 }
 
 #[cfg(test)]
-mod tests {
-    use std::fs;
-
-    use serde_json::json;
-    use tempfile::TempDir;
-
-    use super::*;
-
-    #[test]
-    fn materializes_only_server_owned_artifact_path_and_manifest_identities() {
-        let temp = TempDir::new().expect("temporary directory");
-        let registry = temp.path().join("registry");
-        fs::create_dir(&registry).expect("registry directory");
-        let map = temp.path().join("transport.json");
-        fs::write(
-            &map,
-            serde_json::to_vec(&json!({
-                "schema_version": "1.0.0",
-                "topology_manifest": "deploy/flower/topology.json",
-                "flower_version": "1.32.1",
-                "nodes": [
-                    {
-                        "client_id": "client-00",
-                        "partition_id": 0,
-                        "compose_service": "supernode-00",
-                        "observed_node_id": "9001",
-                        "auth_public_key_sha256": "a".repeat(64)
-                    },
-                    {
-                        "client_id": "client-01",
-                        "partition_id": 1,
-                        "compose_service": "supernode-01",
-                        "observed_node_id": "9002",
-                        "auth_public_key_sha256": "b".repeat(64)
-                    }
-                ]
-            }))
-            .expect("serialize map"),
-        )
-        .expect("write map");
-        let writer = FlowerRegistrationWriter::new(FlowerRegistrationSettings {
-            registry_directory: registry,
-            transport_map_path: map,
-            container_artifact_root: PathBuf::from("/app/artifacts"),
-            flower_version: "1.32.1".to_owned(),
-        })
-        .expect("registration writer");
-        let run_id = Uuid::new_v4();
-        let forbidden = writer
-            .materialize(
-                run_id,
-                json!({"data": {"num_clients": 2}, "database_url": "must-not-pass"}),
-            )
-            .expect_err("credentials must not cross the registration boundary");
-        assert!(matches!(forbidden, RegistrationError::InvalidConfig(_)));
-
-        let path = writer
-            .materialize(run_id, json!({"data": {"num_clients": 2}}))
-            .expect("materialize registration");
-        let value: Value = serde_json::from_slice(&fs::read(&path).expect("read registration"))
-            .expect("decode registration");
-
-        assert_eq!(value["artifact_path"], format!("/app/artifacts/{run_id}"));
-        assert_eq!(value["nodes"][0]["client_id"], "client-00");
-        assert!(value["nodes"][0].get("auth_public_key_sha256").is_none());
-        assert!(!value.to_string().contains("database_url"));
-
-        let original = fs::read(&path).expect("read immutable registration");
-        writer
-            .materialize(run_id, json!({"data": {"num_clients": 2}}))
-            .expect_err("an existing registration must never be replaced");
-        assert_eq!(
-            fs::read(path).expect("read registration after rejected replacement"),
-            original
-        );
-    }
-}
+mod tests;

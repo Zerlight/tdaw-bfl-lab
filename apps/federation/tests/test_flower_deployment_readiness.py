@@ -119,8 +119,62 @@ def readiness_inputs(tmp_path: Path) -> ReadinessInputs:
     )
 
 
+@pytest.fixture
+def process_readiness_inputs(readiness_inputs: ReadinessInputs) -> ReadinessInputs:
+    readiness_inputs.topology["isolation"] = "process"
+    readiness_inputs.topology["server_superexec_service"] = "superexec-serverapp"
+    for index, node in enumerate(readiness_inputs.topology["nodes"]):
+        node["superexec_service"] = f"superexec-clientapp-{index:02d}"
+    readiness_inputs.transport_map["topology_manifest"] = "deploy/flower/topology.process.json"
+    readiness_inputs.compose = _valid_process_compose()
+    _write_json(readiness_inputs.topology_path, readiness_inputs.topology)
+    _write_json(readiness_inputs.transport_map_path, readiness_inputs.transport_map)
+    _write_json(readiness_inputs.compose_path, readiness_inputs.compose)
+    return readiness_inputs
+
+
 def test_accepts_ready_authenticated_federation(readiness_inputs: ReadinessInputs) -> None:
     readiness_inputs.validate()
+
+
+def test_accepts_ready_authenticated_process_federation(
+    process_readiness_inputs: ReadinessInputs,
+) -> None:
+    process_readiness_inputs.validate()
+
+
+def test_subprocess_topology_rejects_external_superexecs(
+    readiness_inputs: ReadinessInputs,
+) -> None:
+    readiness_inputs.topology["server_superexec_service"] = "superexec-serverapp"
+    _write_json(readiness_inputs.topology_path, readiness_inputs.topology)
+
+    with pytest.raises(DeploymentReadinessError, match="must not declare"):
+        readiness_inputs.validate()
+
+
+def test_process_topology_rejects_cross_wired_superexec(
+    process_readiness_inputs: ReadinessInputs,
+) -> None:
+    process_readiness_inputs.topology["nodes"][0]["superexec_service"] = "superexec-clientapp-01"
+    _write_json(
+        process_readiness_inputs.topology_path,
+        process_readiness_inputs.topology,
+    )
+
+    with pytest.raises(DeploymentReadinessError, match="pair each client"):
+        process_readiness_inputs.validate()
+
+
+@pytest.mark.parametrize("isolation", ["thread", []])
+def test_rejects_invalid_topology_isolation(
+    readiness_inputs: ReadinessInputs, isolation: object
+) -> None:
+    readiness_inputs.topology["isolation"] = isolation
+    _write_json(readiness_inputs.topology_path, readiness_inputs.topology)
+
+    with pytest.raises(DeploymentReadinessError, match=r"subprocess.*process"):
+        readiness_inputs.validate()
 
 
 def test_rejects_topology_drift(readiness_inputs: ReadinessInputs) -> None:
@@ -224,6 +278,8 @@ def test_rejects_extra_offline_or_failed_node_listing(
         ("docker-socket", "Docker Engine socket"),
         ("superlink-docker-socket", "Docker Engine socket"),
         ("missing-registry", "bind-mount"),
+        ("missing-superlink-image", "pinned image"),
+        ("wrong-supernode-image", "pinned image"),
     ],
 )
 def test_rejects_resolved_compose_drift(
@@ -255,6 +311,10 @@ def test_rejects_resolved_compose_drift(
                 "target": "/var/run/docker.sock",
             }
         )
+    elif drift == "missing-superlink-image":
+        compose["services"]["superlink"].pop("image")
+    elif drift == "wrong-supernode-image":
+        supernode["image"] = "tdaw/flower-supernode:latest"
     else:
         compose["services"]["superlink"]["volumes"] = [
             volume
@@ -267,9 +327,64 @@ def test_rejects_resolved_compose_drift(
         readiness_inputs.validate()
 
 
+@pytest.mark.parametrize(
+    ("drift", "message"),
+    [
+        ("plaintext-appio", "command"),
+        ("superlink-app-mount", "mount only Flower state"),
+        ("supernode-app-mount", "must not mount application data"),
+        ("serverexec-missing-registry", "mount only artifacts"),
+        ("clientexec-artifact-mount", "mount only the read-only MNIST"),
+        ("cross-wired-appio", "command"),
+        ("cross-wired-auth", "secret bindings"),
+        ("unpinned-image", "pinned image"),
+    ],
+)
+def test_rejects_process_compose_drift(
+    process_readiness_inputs: ReadinessInputs, drift: str, message: str
+) -> None:
+    compose = copy.deepcopy(process_readiness_inputs.compose)
+    superlink = compose["services"]["superlink"]
+    supernode = compose["services"]["supernode-00"]
+    serverexec = compose["services"]["superexec-serverapp"]
+    clientexec = compose["services"]["superexec-clientapp-00"]
+    if drift == "plaintext-appio":
+        clientexec["command"][2] = "--insecure"
+    elif drift == "superlink-app-mount":
+        superlink["volumes"].append(
+            {"type": "bind", "source": "/host/runs", "target": "/app/artifacts"}
+        )
+    elif drift == "supernode-app-mount":
+        supernode["volumes"].append(
+            {"type": "bind", "source": "/host/mnist", "target": "/app/.data/mnist"}
+        )
+    elif drift == "serverexec-missing-registry":
+        serverexec["volumes"] = [
+            volume for volume in serverexec["volumes"] if volume["target"] != "/app/run-registry"
+        ]
+    elif drift == "clientexec-artifact-mount":
+        clientexec["volumes"].append(
+            {"type": "bind", "source": "/host/runs", "target": "/app/artifacts"}
+        )
+    elif drift == "cross-wired-appio":
+        clientexec["command"][1] = "--appio-api-address=supernode-01:9094"
+    elif drift == "cross-wired-auth":
+        clientexec["secrets"][1] = {
+            "source": "supernode-01-superexec-auth",
+            "target": "/run/secrets/supernode-01-superexec-auth",
+        }
+    else:
+        clientexec["image"] = "tdaw/flower-superexec-client:latest"
+    _write_json(process_readiness_inputs.compose_path, compose)
+
+    with pytest.raises(DeploymentReadinessError, match=message):
+        process_readiness_inputs.validate()
+
+
 def _valid_compose() -> dict[str, Any]:
     services: dict[str, Any] = {
         "superlink": {
+            "image": "tdaw/flower-superlink:1.32.1",
             "command": [
                 "--isolation=subprocess",
                 "--database=/app/state/state.db",
@@ -317,6 +432,7 @@ def _valid_compose() -> dict[str, Any]:
     for index in range(5):
         service = f"supernode-{index:02d}"
         services[service] = {
+            "image": "tdaw/flower-supernode:1.32.1",
             "command": [
                 "--superlink=superlink:9092",
                 f"--node-config=partition-id={index} num-partitions=5",
@@ -343,6 +459,140 @@ def _valid_compose() -> dict[str, Any]:
             ],
         }
     return {"services": services}
+
+
+def _valid_process_compose() -> dict[str, Any]:
+    compose = _valid_compose()
+    services = compose["services"]
+    superlink = services["superlink"]
+    superlink["command"] = [
+        "--isolation=process",
+        "--database=/app/state/state.db",
+        "--disable-runtime-dependency-installation",
+        "--serverappio-api-address=0.0.0.0:9091",
+        "--health-server-address=0.0.0.0:8080",
+        "--ssl-ca-certfile=/run/secrets/flower-ca",
+        "--ssl-certfile=/run/secrets/flower-server-cert",
+        "--ssl-keyfile=/run/secrets/flower-server-key",
+        "--enable-supernode-auth",
+        "--appio-ssl-ca-certfile=/run/secrets/flower-ca",
+        "--appio-ssl-certfile=/run/secrets/flower-server-cert",
+        "--appio-ssl-keyfile=/run/secrets/flower-server-key",
+        "--superexec-auth-secret-file=/run/secrets/server-superexec-auth",
+    ]
+    superlink["environment"].pop("TDAW_FLOWER_RUN_REGISTRY")
+    superlink["secrets"].append(
+        {
+            "source": "server-superexec-auth",
+            "target": "/run/secrets/server-superexec-auth",
+        }
+    )
+    superlink["volumes"] = [{"type": "volume", "source": "superlink-state", "target": "/app/state"}]
+
+    services["superexec-serverapp"] = {
+        "image": "tdaw/flower-superexec-server:1.32.1",
+        "command": [
+            "--plugin-type=serverapp",
+            "--appio-api-address=superlink:9091",
+            "--root-certificates=/run/secrets/flower-ca",
+            "--superexec-auth-secret-file=/run/secrets/server-superexec-auth",
+            "--health-server-address=0.0.0.0:8080",
+        ],
+        "depends_on": {"superlink": {"condition": "service_healthy"}},
+        "environment": {
+            "TDAW_FLOWER_RUN_REGISTRY": "/app/run-registry",
+            "TDAW_GIT_COMMIT": "0" * 40,
+            "TDAW_GIT_DIRTY": "false",
+        },
+        "secrets": [
+            {"source": "flower-ca", "target": "/run/secrets/flower-ca"},
+            {
+                "source": "server-superexec-auth",
+                "target": "/run/secrets/server-superexec-auth",
+            },
+        ],
+        "volumes": [
+            {"type": "bind", "source": "/host/runs", "target": "/app/artifacts"},
+            {
+                "type": "bind",
+                "source": "/host/run-registry",
+                "target": "/app/run-registry",
+                "read_only": True,
+            },
+            {
+                "type": "bind",
+                "source": "/host/mnist",
+                "target": "/app/.data/mnist",
+                "read_only": True,
+            },
+        ],
+    }
+
+    for index in range(5):
+        supernode_name = f"supernode-{index:02d}"
+        supernode = services[supernode_name]
+        supernode["command"] = [
+            "--superlink=superlink:9092",
+            f"--node-config=partition-id={index} num-partitions=5",
+            "--isolation=process",
+            "--clientappio-api-address=0.0.0.0:9094",
+            "--health-server-address=0.0.0.0:8080",
+            "--root-certificates=/run/secrets/flower-ca",
+            f"--auth-supernode-private-key=/run/secrets/{supernode_name}-key",
+            "--appio-ssl-ca-certfile=/run/secrets/flower-ca",
+            f"--appio-ssl-certfile=/run/secrets/{supernode_name}-appio-cert",
+            f"--appio-ssl-keyfile=/run/secrets/{supernode_name}-appio-key",
+            f"--superexec-auth-secret-file=/run/secrets/{supernode_name}-superexec-auth",
+        ]
+        supernode["secrets"].extend(
+            [
+                {
+                    "source": f"{supernode_name}-appio-cert",
+                    "target": f"/run/secrets/{supernode_name}-appio-cert",
+                },
+                {
+                    "source": f"{supernode_name}-appio-key",
+                    "target": f"/run/secrets/{supernode_name}-appio-key",
+                },
+                {
+                    "source": f"{supernode_name}-superexec-auth",
+                    "target": f"/run/secrets/{supernode_name}-superexec-auth",
+                },
+            ]
+        )
+        supernode["volumes"] = []
+
+        services[f"superexec-clientapp-{index:02d}"] = {
+            "image": "tdaw/flower-superexec-client:1.32.1",
+            "command": [
+                "--plugin-type=clientapp",
+                f"--appio-api-address={supernode_name}:9094",
+                "--root-certificates=/run/secrets/flower-ca",
+                f"--superexec-auth-secret-file=/run/secrets/{supernode_name}-superexec-auth",
+                "--health-server-address=0.0.0.0:8080",
+            ],
+            "depends_on": {supernode_name: {"condition": "service_healthy"}},
+            "environment": {
+                "TDAW_GIT_COMMIT": "0" * 40,
+                "TDAW_GIT_DIRTY": "false",
+            },
+            "secrets": [
+                {"source": "flower-ca", "target": "/run/secrets/flower-ca"},
+                {
+                    "source": f"{supernode_name}-superexec-auth",
+                    "target": f"/run/secrets/{supernode_name}-superexec-auth",
+                },
+            ],
+            "volumes": [
+                {
+                    "type": "bind",
+                    "source": "/host/mnist",
+                    "target": "/app/.data/mnist",
+                    "read_only": True,
+                }
+            ],
+        }
+    return compose
 
 
 def _write_json(path: Path, value: object) -> None:

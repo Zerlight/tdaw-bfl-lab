@@ -85,6 +85,18 @@ run = [
   "uv run --project apps/federation --locked tdaw-doctor",
 ]
 
+[tasks.flower-provision]
+description = "Generate ignored local credentials and an isolated authenticated Flower CLI config"
+run = "python scripts/provision_flower.py prepare"
+
+[tasks.flower-materialize-map]
+description = "Join authenticated Flower registration responses into the ignored transport map"
+run = "python scripts/provision_flower.py materialize-map"
+
+[tasks.flower-capture-deployment]
+description = "Capture sanitized image, policy, resource, and timing evidence for a running Flower profile"
+run = "python -m scripts.capture_flower_deployment"
+
 [tasks.fmt]
 description = "Format Rust, Python, and web source"
 run = [
@@ -148,6 +160,17 @@ run = [
   { task = "bridge-build" },
   "uv run --project apps/federation --locked python scripts/run_configs.py configs/smoke.toml",
 ]
+
+[tasks.run-final-matrix]
+description = "Run the frozen 12-case local FedAvg/temporal matrix with failure checkpoints"
+run = [
+  { task = "bridge-build" },
+  "uv run --project apps/federation --locked python -m scripts.run_final_matrix",
+]
+
+[tasks.analyze-final-matrix]
+description = "Verify a completed final matrix and generate statistics, tables, and SVG plots"
+run = "uv run --project apps/federation --locked python -m scripts.analyze_final_matrix"
 
 [tasks.api]
 description = "Start PostgreSQL, migrate it, and run the Rust experiment control API"
