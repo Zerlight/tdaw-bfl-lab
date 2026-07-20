@@ -278,6 +278,23 @@ pub struct ExperimentRecord {
     pub last_reconciled_at_utc: Option<DateTime<Utc>>,
 }
 
+/// Minimal durable state needed by live experiment projections and update streams.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExperimentUpdateState {
+    /// Project-scoped experiment UUID.
+    pub id: Uuid,
+    /// Current durable lifecycle status.
+    pub status: ExperimentStatus,
+    /// Runtime boundary selected by the experiment config.
+    pub execution_mode: ExecutionMode,
+    /// Unique run directory, once start has been reserved.
+    pub artifact_path: Option<PathBuf>,
+    /// Monotonic compare-and-set revision for meaningful lifecycle mutations.
+    pub lifecycle_revision: i64,
+    /// Time a terminal lifecycle result was persisted.
+    pub finished_at_utc: Option<DateTime<Utc>>,
+}
+
 /// Typed persistence and lifecycle consistency failures.
 #[derive(Debug, Error)]
 pub enum StoreError {
@@ -408,6 +425,19 @@ impl PostgresStore {
             .fetch_optional(&self.pool)
             .await?
             .ok_or(StoreError::NotFound(id))?;
+        row.try_into()
+    }
+
+    /// Returns the small lifecycle projection used by high-frequency live readers.
+    pub async fn get_update_state(&self, id: Uuid) -> Result<ExperimentUpdateState, StoreError> {
+        let row = sqlx::query_as::<_, ExperimentUpdateRow>(
+            "SELECT id, status, execution_mode, artifact_path, lifecycle_revision, \
+             finished_at_utc FROM experiments WHERE id = $1",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?
+        .ok_or(StoreError::NotFound(id))?;
         row.try_into()
     }
 
@@ -706,6 +736,31 @@ struct ExperimentRow {
     process_exited_at_utc: Option<DateTime<Utc>>,
     finished_at_utc: Option<DateTime<Utc>>,
     last_reconciled_at_utc: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, FromRow)]
+struct ExperimentUpdateRow {
+    id: Uuid,
+    status: String,
+    execution_mode: String,
+    artifact_path: Option<String>,
+    lifecycle_revision: i64,
+    finished_at_utc: Option<DateTime<Utc>>,
+}
+
+impl TryFrom<ExperimentUpdateRow> for ExperimentUpdateState {
+    type Error = StoreError;
+
+    fn try_from(row: ExperimentUpdateRow) -> Result<Self, Self::Error> {
+        Ok(Self {
+            id: row.id,
+            status: ExperimentStatus::parse(&row.status, row.id)?,
+            execution_mode: ExecutionMode::parse(&row.execution_mode, row.id)?,
+            artifact_path: row.artifact_path.map(PathBuf::from),
+            lifecycle_revision: row.lifecycle_revision,
+            finished_at_utc: row.finished_at_utc,
+        })
+    }
 }
 
 impl TryFrom<ExperimentRow> for ExperimentRecord {

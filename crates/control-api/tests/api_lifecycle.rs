@@ -27,6 +27,8 @@ use tokio::time::timeout;
 mod regressions;
 #[path = "api_lifecycle/support.rs"]
 mod support;
+#[path = "api_lifecycle/updates.rs"]
+mod updates;
 
 use self::support::*;
 
@@ -292,6 +294,8 @@ impl Harness {
                 flower_control_directory: flower_control_directory.clone(),
                 stop_timeout,
                 reconciliation_interval,
+                update_poll_interval: Duration::from_millis(20),
+                max_update_streams: 4,
             },
             flower_boundary.clone(),
             registration.clone(),
@@ -333,6 +337,8 @@ impl Harness {
                 flower_control_directory: self.flower_control_directory.clone(),
                 stop_timeout: Duration::from_secs(2),
                 reconciliation_interval: Duration::from_millis(20),
+                update_poll_interval: Duration::from_millis(20),
+                max_update_streams: 4,
             },
             self.flower_boundary.clone(),
             self.registration.clone(),

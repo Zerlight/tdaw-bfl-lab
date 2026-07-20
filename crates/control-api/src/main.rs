@@ -99,6 +99,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             flower_control_directory,
             stop_timeout: Duration::from_secs(10),
             reconciliation_interval: Duration::from_secs(2),
+            update_poll_interval: Duration::from_millis(500),
+            max_update_streams: 32,
         },
         flower,
         registration,

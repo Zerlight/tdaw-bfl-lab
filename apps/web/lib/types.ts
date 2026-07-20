@@ -155,7 +155,7 @@ const modelConfigSchema = z
 const dataConfigSchema = z
   .object({
     root: controlRelativePathSchema,
-    num_clients: z.number().int().min(2),
+    num_clients: z.number().int().min(2).max(500),
     partition: partitionKindSchema,
     dirichlet_alpha: z.number().positive(),
     validation_size: z.number().int().min(1),

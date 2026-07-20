@@ -5,9 +5,10 @@ comparing workshop experiments through the Rust control API.
 
 ## Current behavior
 
-- Uses SWR for experiment lifecycle, metrics, client decisions, curated samples,
-  artifacts, health, and comparison data. Only queued/running records poll, and
-  bounded metric/client endpoints are read through all available pages.
+- Uses SWR for experiment lifecycle, live round snapshots, metrics, client
+  decisions, curated samples, artifacts, health, and comparison data. One
+  deduplicated SSE subscription invalidates the relevant SWR resources on the
+  experiment detail page; polling remains the reconnect and safety fallback.
 - Zod-validates every API payload before rendering it.
 - Creates contract-valid draft experiments, starts/stops eligible runs, and
   revalidates lifecycle state after successful or failed mutations.
@@ -23,6 +24,10 @@ comparing workshop experiments through the Rust control API.
 - Keeps run history primary, reveals experiment setup on demand, and organizes
   each run into overview, client-evidence, and system panels. A round trace
   moves directly from progress to the selected client evidence.
+- Summarizes the current round in a responsive logical-client grid. Visible
+  Flower cards show only honest server-observed milestones until a reply makes
+  client-reported timing available. SecAgg+ shows only aggregate status and
+  participant count, without client identities or per-client timing.
 - Shows live detail charts, round-scoped client evidence, optional curated MNIST
   samples, safe artifact metadata, and an aligned two-run comparison. Sparse
   chart series retain visible markers and all ECharts colors resolve to concrete

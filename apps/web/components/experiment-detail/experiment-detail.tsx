@@ -23,6 +23,7 @@ import { ExperimentCharts, MetricCards } from "./experiment-charts";
 import { ExperimentLoading, ExperimentUnavailable } from "./experiment-states";
 import { errorMessage } from "./formatters";
 import { LifecycleHeader } from "./lifecycle-header";
+import { NodeStatusOverview } from "./node-status-overview";
 import { RoundInspection } from "./round-inspection";
 import { RoundTrace } from "./round-trace";
 import { SampleCatalogPanel } from "./sample-catalog";
@@ -57,6 +58,10 @@ export function ExperimentDetail({ experimentId }: { experimentId: string }) {
   );
   const failure = detail.experiment.failure;
   const totalRounds = config?.training.rounds ?? detail.latestRound;
+  const configuredClientCount =
+    config?.data.num_clients ??
+    detail.liveSnapshot?.current_round?.selected_client_count ??
+    0;
   const metrics = detail.metrics ?? [];
   const selectRound = (round: number) => {
     detail.chooseRound(round);
@@ -112,6 +117,15 @@ export function ExperimentDetail({ experimentId }: { experimentId: string }) {
       ) : (
         <Skeleton className="h-36" />
       )}
+
+      <NodeStatusOverview
+        configuredClientCount={configuredClientCount}
+        connection={detail.liveConnection}
+        error={detail.liveSnapshotError}
+        experimentStatus={detail.experiment.status}
+        snapshot={detail.liveSnapshot}
+        totalRounds={totalRounds}
+      />
 
       <Tabs
         className="min-w-0 gap-5"

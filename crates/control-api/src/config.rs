@@ -358,6 +358,14 @@ mod tests {
     }
 
     #[test]
+    fn shared_contract_bounds_logical_clients() {
+        let validator = ConfigValidator::new().expect("embedded schema should compile");
+        let mut too_many_clients = valid_config();
+        too_many_clients["data"]["num_clients"] = json!(501);
+        assert!(validator.validate(&too_many_clients).is_err());
+    }
+
+    #[test]
     fn secaggplus_requires_aggregate_only_fedavg_configuration() {
         let validator = ConfigValidator::new().expect("embedded schema should compile");
         let mut config = valid_secaggplus_config();

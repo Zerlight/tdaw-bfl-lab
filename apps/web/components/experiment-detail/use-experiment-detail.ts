@@ -7,12 +7,14 @@ import useSWRMutation from "swr/mutation";
 import {
   experimentArtifactsUrl,
   experimentClientsUrl,
+  experimentLiveUrl,
   experimentMetricsUrl,
   experimentSamplesUrl,
   experimentUrl,
   fetchArtifactMetadata,
   fetchClientDecisions,
   fetchExperiment,
+  fetchLiveExperiment,
   fetchRoundMetrics,
   fetchSampleCatalog,
   isExpectedSamplesNotFound,
@@ -27,7 +29,16 @@ import type {
   SampleCatalog,
 } from "@/lib/types";
 import { experimentExecutionMode } from "@/lib/types";
+import type {
+  ExperimentUpdate,
+  ExperimentUpdateChange,
+  LiveExperimentSnapshot,
+} from "@/lib/live-types";
 import { selectPreferredClient } from "./client-evidence";
+import {
+  type LiveConnectionState,
+  useExperimentLiveStream,
+} from "./use-experiment-live-stream";
 
 const swrRetryOptions = {
   errorRetryCount: 3,
@@ -37,12 +48,24 @@ const swrRetryOptions = {
   refreshWhenOffline: false,
 } as const;
 
+const SAFETY_POLL_INTERVAL_MS = 10_000;
+const SLOW_SAFETY_POLL_INTERVAL_MS = 30_000;
+const LIVE_INVALIDATION_BATCH_MS = 100;
+
+const activeStatuses = new Set(["queued", "running"]);
+
 export function useExperimentDetail(experimentId: string) {
   const [selectedRound, setSelectedRound] = useState<number | null>(null);
   const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
   const [action, setAction] = useState<"start" | "stop" | null>(null);
   const [actionError, setActionError] = useState<unknown | null>(null);
+  const [liveRefreshError, setLiveRefreshError] = useState<unknown | null>(
+    null,
+  );
   const [refreshing, setRefreshing] = useState(false);
+  const [streamConnection, setStreamConnection] =
+    useState<LiveConnectionState>("idle");
+  const streamConnected = streamConnection === "connected";
   const { trigger: triggerLifecycle } = useSWRMutation(
     [experimentUrl(experimentId), "lifecycle"],
     (_key, { arg }: { arg: "start" | "stop" }) =>
@@ -58,7 +81,11 @@ export function useExperimentDetail(experimentId: string) {
   } = useSWR<ExperimentRecord>(experimentUrl(experimentId), fetchExperiment, {
     ...swrRetryOptions,
     refreshInterval: (latest) =>
-      latest?.status === "queued" || latest?.status === "running" ? 1_000 : 0,
+      latest && activeStatuses.has(latest.status)
+        ? streamConnected
+          ? SAFETY_POLL_INTERVAL_MS
+          : 1_000
+        : 0,
   });
   const experimentMatchesRequest = experiment?.id === experimentId;
   const active =
@@ -73,6 +100,24 @@ export function useExperimentDetail(experimentId: string) {
     executionMode === "local-research" || executionMode === "flower-visible";
 
   const {
+    data: liveSnapshot,
+    error: liveSnapshotError,
+    mutate: mutateLiveSnapshot,
+  } = useSWR<LiveExperimentSnapshot>(
+    experimentMatchesRequest ? experimentLiveUrl(experimentId) : null,
+    fetchLiveExperiment,
+    {
+      ...swrRetryOptions,
+      keepPreviousData: false,
+      refreshInterval: active
+        ? streamConnected
+          ? SAFETY_POLL_INTERVAL_MS
+          : 1_000
+        : 0,
+    },
+  );
+
+  const {
     data: metrics,
     error: metricsError,
     mutate: mutateMetrics,
@@ -82,7 +127,11 @@ export function useExperimentDetail(experimentId: string) {
     {
       ...swrRetryOptions,
       keepPreviousData: false,
-      refreshInterval: active ? 2_000 : 0,
+      refreshInterval: active
+        ? streamConnected
+          ? SAFETY_POLL_INTERVAL_MS
+          : 2_000
+        : 0,
     },
   );
 
@@ -101,7 +150,11 @@ export function useExperimentDetail(experimentId: string) {
     {
       ...swrRetryOptions,
       keepPreviousData: false,
-      refreshInterval: active ? 1_500 : 0,
+      refreshInterval: active
+        ? streamConnected
+          ? SAFETY_POLL_INTERVAL_MS
+          : 1_500
+        : 0,
     },
   );
 
@@ -116,7 +169,11 @@ export function useExperimentDetail(experimentId: string) {
       ...swrRetryOptions,
       errorRetryCount: 1,
       keepPreviousData: false,
-      refreshInterval: active ? 5_000 : 0,
+      refreshInterval: active
+        ? streamConnected
+          ? SLOW_SAFETY_POLL_INTERVAL_MS
+          : 5_000
+        : 0,
     },
   );
 
@@ -130,7 +187,11 @@ export function useExperimentDetail(experimentId: string) {
     {
       ...swrRetryOptions,
       keepPreviousData: false,
-      refreshInterval: active ? 3_000 : 0,
+      refreshInterval: active
+        ? streamConnected
+          ? SLOW_SAFETY_POLL_INTERVAL_MS
+          : 3_000
+        : 0,
     },
   );
 
@@ -141,12 +202,24 @@ export function useExperimentDetail(experimentId: string) {
   const sampleDisconnected = isExpectedSamplesNotFound(samplesError)
     ? null
     : samplesError;
-  const disconnected =
+  const liveSnapshotIdentityError =
+    liveSnapshot && liveSnapshot.experiment_id !== experimentId
+      ? new Error(
+          `Live snapshot belongs to ${liveSnapshot.experiment_id}, expected ${experimentId}`,
+        )
+      : null;
+  const validatedLiveSnapshot = liveSnapshotIdentityError
+    ? undefined
+    : liveSnapshot;
+  const baseDisconnected =
     experimentError ??
+    liveSnapshotError ??
+    liveSnapshotIdentityError ??
     metricsError ??
     (hasClientObservability ? clientsError : null) ??
     (hasClientObservability ? sampleDisconnected : null) ??
-    artifactsError;
+    artifactsError ??
+    liveRefreshError;
 
   const revalidateSamples = useCallback(async () => {
     try {
@@ -162,6 +235,7 @@ export function useExperimentDetail(experimentId: string) {
     () =>
       Promise.all([
         mutateExperiment(),
+        mutateLiveSnapshot(),
         mutateMetrics(),
         ...(hasClientObservability ? [mutateClients()] : []),
         ...(hasClientObservability ? [revalidateSamples()] : []),
@@ -172,9 +246,107 @@ export function useExperimentDetail(experimentId: string) {
       mutateArtifacts,
       mutateClients,
       mutateExperiment,
+      mutateLiveSnapshot,
       mutateMetrics,
       revalidateSamples,
     ],
+  );
+
+  const revalidateChanges = useCallback(
+    async (changes: ReadonlySet<ExperimentUpdateChange>, terminal: boolean) => {
+      const tasks: Array<Promise<unknown>> = [];
+      if (changes.has("lifecycle") || terminal) {
+        tasks.push(mutateExperiment());
+      }
+      if (changes.has("lifecycle") || changes.has("events") || terminal) {
+        tasks.push(mutateLiveSnapshot());
+      }
+      if (changes.has("events") || terminal) {
+        tasks.push(mutateMetrics());
+        if (hasClientObservability && activeRound > 0) {
+          tasks.push(mutateClients());
+        }
+      }
+      if (changes.has("artifacts") || terminal) {
+        tasks.push(mutateArtifacts());
+        if (hasClientObservability) {
+          tasks.push(revalidateSamples());
+        }
+      }
+      await Promise.all(tasks);
+    },
+    [
+      activeRound,
+      hasClientObservability,
+      mutateArtifacts,
+      mutateClients,
+      mutateExperiment,
+      mutateLiveSnapshot,
+      mutateMetrics,
+      revalidateSamples,
+    ],
+  );
+
+  const pendingChanges = useRef(new Set<ExperimentUpdateChange>());
+  const pendingTerminal = useRef(false);
+  const invalidationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scheduleUpdateRevalidation = useCallback(
+    (update: ExperimentUpdate) => {
+      for (const change of update.changes) {
+        pendingChanges.current.add(change);
+      }
+      pendingTerminal.current ||= !activeStatuses.has(update.status);
+      if (invalidationTimer.current !== null) return;
+
+      invalidationTimer.current = setTimeout(() => {
+        invalidationTimer.current = null;
+        const changes = new Set(pendingChanges.current);
+        const terminal = pendingTerminal.current;
+        pendingChanges.current.clear();
+        pendingTerminal.current = false;
+        void revalidateChanges(changes, terminal)
+          .then(() => setLiveRefreshError(null))
+          .catch((caught) => setLiveRefreshError(caught));
+      }, LIVE_INVALIDATION_BATCH_MS);
+    },
+    [revalidateChanges],
+  );
+
+  const revalidateOnStreamOpen = useCallback(() => {
+    void Promise.all([
+      mutateExperiment(),
+      mutateLiveSnapshot(),
+      mutateMetrics(),
+      ...(hasClientObservability && activeRound > 0 ? [mutateClients()] : []),
+    ])
+      .then(() => setLiveRefreshError(null))
+      .catch((caught) => setLiveRefreshError(caught));
+  }, [
+    activeRound,
+    hasClientObservability,
+    mutateClients,
+    mutateExperiment,
+    mutateLiveSnapshot,
+    mutateMetrics,
+  ]);
+
+  const liveStream = useExperimentLiveStream({
+    enabled: active,
+    experimentId,
+    onConnectionChange: setStreamConnection,
+    onOpen: revalidateOnStreamOpen,
+    onUpdate: scheduleUpdateRevalidation,
+  });
+  const disconnected = baseDisconnected ?? liveStream.error;
+
+  useEffect(
+    () => () => {
+      if (invalidationTimer.current !== null) {
+        clearTimeout(invalidationTimer.current);
+        invalidationTimer.current = null;
+      }
+    },
+    [],
   );
 
   const previousStatus = useRef<ExperimentRecord["status"] | undefined>(
@@ -203,6 +375,7 @@ export function useExperimentDetail(experimentId: string) {
   const refreshAll = async () => {
     setRefreshing(true);
     setActionError(null);
+    setLiveRefreshError(null);
     try {
       await revalidateAll();
     } catch (caught) {
@@ -259,6 +432,9 @@ export function useExperimentDetail(experimentId: string) {
     experiment: experimentMatchesRequest ? experiment : undefined,
     experimentError,
     latestRound,
+    liveConnection: liveStream.connection,
+    liveSnapshot: validatedLiveSnapshot,
+    liveSnapshotError: liveSnapshotError ?? liveSnapshotIdentityError,
     metrics,
     metricsError,
     refreshAll,

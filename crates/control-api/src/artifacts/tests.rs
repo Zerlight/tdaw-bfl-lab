@@ -43,15 +43,48 @@ impl Drop for TestRun {
 }
 
 fn event(event_type: &str, round: Option<u32>, payload: Value) -> Value {
+    event_at(event_type, round, "2026-07-18T01:02:03Z", payload)
+}
+
+fn event_at(event_type: &str, round: Option<u32>, timestamp: &str, payload: Value) -> Value {
     json!({
         "schema_version": EVENT_SCHEMA_VERSION,
         "event_id": "52f962b4-196f-4d7f-b9ce-fccf60c46b43",
         "run_id": "b0dbfb68-7b4a-4bd8-96a3-94b4b874e036",
-        "timestamp_utc": "2026-07-18T01:02:03Z",
+        "timestamp_utc": timestamp,
         "event_type": event_type,
         "round": round,
         "payload": payload,
     })
+}
+
+fn round_started(round: u32, client_ids: &[&str], timestamp: &str) -> Value {
+    event_at(
+        "round_started",
+        Some(round),
+        timestamp,
+        json!({
+            "selected_client_ids": client_ids,
+            "global_model_checksum": "a".repeat(64),
+            "learning_rate": 0.01,
+            "local_epochs": 1,
+        }),
+    )
+}
+
+fn aggregate_only_round_started(round: u32, count: usize, timestamp: &str) -> Value {
+    event_at(
+        "round_started",
+        Some(round),
+        timestamp,
+        json!({
+            "observability": "aggregate_only",
+            "selected_client_count": count,
+            "global_model_checksum": "a".repeat(64),
+            "learning_rate": 0.01,
+            "local_epochs": 1,
+        }),
+    )
 }
 
 fn detector() -> Value {
@@ -407,6 +440,138 @@ fn active_snapshot_withholds_an_incomplete_jsonl_tail() {
         .metrics(0)
         .expect_err("a committed malformed tail must fail even while the run is active");
     assert_eq!(live_error.kind(), ArtifactErrorKind::InvalidData);
+}
+
+#[test]
+fn update_revision_advances_only_for_committed_event_records() {
+    let test_run = TestRun::new();
+    let mut file = File::create(test_run.run.join(EVENTS_ARTIFACT)).expect("create events");
+    writeln!(
+        file,
+        "{}",
+        round_started(1, &["client-00"], "2026-07-18T01:02:03Z")
+    )
+    .expect("write committed event");
+    file.flush().expect("flush committed event");
+    let committed = test_run
+        .live_artifacts()
+        .revision()
+        .expect("read committed revision");
+
+    write!(file, "{}", "{".repeat(EVENT_TAIL_SCAN_CHUNK_BYTES + 17))
+        .expect("write incomplete tail spanning scan chunks");
+    file.flush().expect("flush incomplete tail");
+    let incomplete = test_run
+        .live_artifacts()
+        .revision()
+        .expect("read revision with incomplete tail");
+    assert_eq!(committed, incomplete);
+
+    writeln!(file).expect("commit tail");
+    file.flush().expect("flush committed tail");
+    let newly_committed = test_run
+        .live_artifacts()
+        .revision()
+        .expect("read newly committed revision");
+    assert_ne!(committed, newly_committed);
+}
+
+#[test]
+fn live_round_projects_latest_started_round_and_reported_nodes() {
+    let test_run = TestRun::new();
+    let mut decision = event_at(
+        "client_decision",
+        Some(2),
+        "2026-07-18T01:03:02Z",
+        client_payload_with_node_timing(),
+    );
+    decision["event_id"] = json!("f9875957-b98e-449d-a78f-15d9ca60f482");
+    test_run.write_events(&[
+        round_started(1, &["client-00", "client-01"], "2026-07-18T01:02:03Z"),
+        aggregated(1),
+        test_evaluation(1, 0.8),
+        round_started(2, &["client-00", "client-01"], "2026-07-18T01:03:00Z"),
+        decision,
+    ]);
+
+    let round = test_run
+        .live_artifacts()
+        .live_round(true)
+        .expect("project live round")
+        .expect("latest started round");
+
+    assert_eq!(round.round, 2);
+    assert_eq!(round.selected_client_count, 2);
+    assert_eq!(
+        round.selected_client_ids,
+        Some(vec!["client-00".to_owned(), "client-01".to_owned()])
+    );
+    assert_eq!(round.client_observations.len(), 1);
+    assert_eq!(
+        round.client_observations["client-00"].decision.node_timing,
+        Some(NodeTiming {
+            source: NodeTimingSource::ClientReported,
+            phases_ms: NodeTimingPhases {
+                startup: 1.0,
+                training: 5.0,
+                attack_injection: 0.5,
+                serialization: 0.5,
+                total: 7.5,
+            },
+        })
+    );
+    assert!(round.aggregated_at_utc.is_none());
+    assert!(round.test_evaluated_at_utc.is_none());
+    assert_eq!(
+        round.updated_at_utc.to_rfc3339(),
+        "2026-07-18T01:03:02+00:00"
+    );
+}
+
+#[test]
+fn live_round_keeps_aggregate_only_identity_private() {
+    let test_run = TestRun::new();
+    test_run.write_events(&[
+        aggregate_only_round_started(3, 5, "2026-07-18T01:04:00Z"),
+        event_at(
+            "client_decision",
+            Some(3),
+            "2026-07-18T01:04:01Z",
+            client_payload_with_node_timing(),
+        ),
+    ]);
+
+    let round = test_run
+        .live_artifacts()
+        .live_round(false)
+        .expect("project aggregate-only live round")
+        .expect("started round");
+
+    assert_eq!(round.round, 3);
+    assert_eq!(round.selected_client_count, 5);
+    assert!(round.selected_client_ids.is_none());
+    assert!(round.client_observations.is_empty());
+}
+
+#[test]
+fn live_round_rejects_non_logical_selected_client_ids() {
+    let test_run = TestRun::new();
+    test_run.write_events(&[round_started(
+        1,
+        &["client-00", "supernode-01"],
+        "2026-07-18T01:02:03Z",
+    )]);
+
+    let error = test_run
+        .live_artifacts()
+        .live_round(true)
+        .expect_err("live projection must reject transport identities");
+    assert_eq!(error.kind(), ArtifactErrorKind::InvalidData);
+    assert!(
+        error
+            .to_string()
+            .contains("client- followed by at least two digits")
+    );
 }
 
 #[test]

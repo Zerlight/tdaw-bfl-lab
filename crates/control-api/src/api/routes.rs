@@ -33,6 +33,14 @@ pub fn build_router(control: ControlPlane) -> Router {
             get(list_experiments).post(create_experiment),
         )
         .route("/api/v1/experiments/{id}", get(get_experiment))
+        .route(
+            "/api/v1/experiments/{id}/live",
+            get(super::updates::get_experiment_live),
+        )
+        .route(
+            "/api/v1/experiments/{id}/updates",
+            get(super::updates::get_experiment_updates),
+        )
         .route("/api/v1/experiments/{id}/start", post(start_experiment))
         .route("/api/v1/experiments/{id}/stop", post(stop_experiment))
         .route("/api/v1/experiments/{id}/metrics", get(get_metrics))
@@ -381,7 +389,7 @@ struct RunArtifactAccess {
     artifacts: Option<RunArtifacts>,
 }
 
-fn parse_id(value: &str) -> Result<Uuid, ApiError> {
+pub(super) fn parse_id(value: &str) -> Result<Uuid, ApiError> {
     let id = Uuid::parse_str(value).map_err(|_| {
         ApiError::bad_request("invalid_experiment_id", "id must be a canonical UUID")
     })?;

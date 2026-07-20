@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any, Self
 
 FLOWER_NODE_CAPACITY = 10
+MAX_LOGICAL_CLIENTS = 500
 
 
 @dataclass(frozen=True)
@@ -175,8 +176,8 @@ class ExperimentConfig:
 
         _require_nonempty_string(self.data.root, "data.root")
         _require_integer(self.data.num_clients, "data.num_clients")
-        if self.data.num_clients < 2:
-            raise ValueError("data.num_clients must be at least 2")
+        if not 2 <= self.data.num_clients <= MAX_LOGICAL_CLIENTS:
+            raise ValueError(f"data.num_clients must be between 2 and {MAX_LOGICAL_CLIENTS}")
         if not isinstance(self.data.partition, str) or self.data.partition not in {
             "iid",
             "dirichlet",

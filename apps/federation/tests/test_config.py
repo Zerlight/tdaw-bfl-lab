@@ -53,6 +53,11 @@ def test_flower_client_count_is_bounded_by_deployment_capacity(mode: str) -> Non
     assert local.data.num_clients == 11
 
 
+def test_logical_client_count_is_bounded_for_live_observability() -> None:
+    with pytest.raises(ValueError, match="between 2 and 500"):
+        ExperimentConfig.from_mapping({"data": {"num_clients": 501}})
+
+
 def test_secaggplus_profile_is_strictly_aggregate_only() -> None:
     config = _load_config("flower-secaggplus-smoke.toml")
 

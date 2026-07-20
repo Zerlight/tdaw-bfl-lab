@@ -2,6 +2,10 @@ import type { ZodType } from "zod";
 
 import { buildCreateExperimentRequest } from "@/lib/config-presets";
 import {
+  liveExperimentSnapshotSchema,
+  type LiveExperimentSnapshot,
+} from "@/lib/live-types";
+import {
   artifactMetadataSchema,
   clientDecisionSchema,
   createExperimentRequestSchema,
@@ -150,6 +154,14 @@ export function artifactsUrl(id: string): string {
 
 export const experimentArtifactsUrl = artifactsUrl;
 
+export function experimentLiveUrl(id: string): string {
+  return experimentPath(id, "/live");
+}
+
+export function experimentUpdatesUrl(id: string): string {
+  return experimentPath(id, "/updates");
+}
+
 async function fetchResponse(
   url: string,
   init?: RequestInit,
@@ -297,6 +309,18 @@ export async function fetchExperiment(url: string): Promise<ExperimentRecord> {
 
 export async function getExperiment(id: string): Promise<ExperimentRecord> {
   return fetchExperiment(experimentUrl(id));
+}
+
+export async function fetchLiveExperiment(
+  url: string,
+): Promise<LiveExperimentSnapshot> {
+  return request(url, liveExperimentSnapshotSchema);
+}
+
+export async function getLiveExperiment(
+  id: string,
+): Promise<LiveExperimentSnapshot> {
+  return fetchLiveExperiment(experimentLiveUrl(id));
 }
 
 export async function createExperiment(

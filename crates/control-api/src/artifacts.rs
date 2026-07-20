@@ -12,6 +12,7 @@ use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+use chrono::{DateTime, Utc};
 use jsonschema::Validator;
 use serde::Deserialize;
 use serde_json::Value;
@@ -37,6 +38,8 @@ const MAX_EVENT_LINE_BYTES: usize = 1024 * 1024;
 const MAX_FAILURE_LOG_TAIL_BYTES: u64 = 16 * 1024;
 const MAX_SAMPLES_PER_CLIENT: usize = 3;
 const MAX_SAMPLE_DIMENSION: u16 = 28;
+const MAX_LIVE_CLIENTS: usize = 500;
+const EVENT_TAIL_SCAN_CHUNK_BYTES: usize = 8 * 1024;
 const NODE_TIMING_ARITHMETIC_RELATIVE_TOLERANCE: f64 = 1e-9;
 const EVENT_SCHEMA: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -49,6 +52,35 @@ pub(crate) enum EventTail {
     Complete,
     /// An unterminated final record may still be in progress.
     MayBeIncomplete,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct RunArtifactRevisionEntry {
+    pub(crate) name: &'static str,
+    pub(crate) size_bytes: u64,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(crate) struct RunArtifactRevision {
+    pub(crate) entries: Vec<RunArtifactRevisionEntry>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct LiveClientObservation {
+    pub(crate) decision: ClientDecision,
+    pub(crate) observed_at_utc: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct LiveRoundObservation {
+    pub(crate) round: u32,
+    pub(crate) started_at_utc: DateTime<Utc>,
+    pub(crate) updated_at_utc: DateTime<Utc>,
+    pub(crate) selected_client_ids: Option<Vec<String>>,
+    pub(crate) selected_client_count: usize,
+    pub(crate) client_observations: BTreeMap<String, LiveClientObservation>,
+    pub(crate) aggregated_at_utc: Option<DateTime<Utc>>,
+    pub(crate) test_evaluated_at_utc: Option<DateTime<Utc>>,
 }
 
 const PUBLIC_ARTIFACTS: &[(&str, &str)] = &[
@@ -211,6 +243,249 @@ impl RunArtifacts {
             Ok(())
         })?;
         Ok(decisions.into_values().collect())
+    }
+
+    /// Projects the latest started round from committed event records.
+    pub(crate) fn live_round(
+        &self,
+        include_client_evidence: bool,
+    ) -> Result<Option<LiveRoundObservation>, ArtifactError> {
+        let mut rounds = BTreeMap::<u32, LiveRoundParts>::new();
+        self.for_each_event(|line, event| {
+            let timestamp = event.timestamp_utc;
+            match event.event_type.as_str() {
+                "round_started" => {
+                    let round = required_round(line, &event, "round_started")?;
+                    let payload: RoundStartedPayload =
+                        decode_payload(line, event.payload, "round_started")?;
+                    let (selected_client_ids, selected_client_count) =
+                        match (payload.selected_client_ids, payload.selected_client_count) {
+                            (Some(client_ids), None) => {
+                                if client_ids
+                                    .iter()
+                                    .any(|client_id| !is_logical_client_id(client_id))
+                                {
+                                    return Err(invalid_event(
+                                        line,
+                                        "projecting live round state",
+                                        "selected client IDs must use client- followed by at least two digits",
+                                    ));
+                                }
+                                let count = client_ids.len();
+                                (Some(client_ids), count)
+                            }
+                            (None, Some(count)) => (None, count),
+                            _ => {
+                                return Err(invalid_event(
+                                    line,
+                                    "projecting live round state",
+                                    "round_started must declare exactly one selected-client shape",
+                                ));
+                            }
+                        };
+                    if !(2..=MAX_LIVE_CLIENTS).contains(&selected_client_count) {
+                        return Err(invalid_event(
+                            line,
+                            "projecting live round state",
+                            format!(
+                                "selected client count must be between 2 and {MAX_LIVE_CLIENTS}"
+                            ),
+                        ));
+                    }
+                    let parts = rounds.entry(round).or_default();
+                    if parts
+                        .started
+                        .replace(LiveRoundStart {
+                            timestamp,
+                            selected_client_ids,
+                            selected_client_count,
+                        })
+                        .is_some()
+                    {
+                        return Err(invalid_event(
+                            line,
+                            "projecting live round state",
+                            format!("duplicate round_started event for round {round}"),
+                        ));
+                    }
+                }
+                "client_decision" => {
+                    if !include_client_evidence {
+                        return Ok(());
+                    }
+                    let round = required_round(line, &event, "client_decision")?;
+                    let decision: ClientDecision =
+                        decode_payload(line, event.payload, "client_decision")?;
+                    validate_client_decision(line, &decision)?;
+                    let client_id = decision.client_id.clone();
+                    if rounds
+                        .entry(round)
+                        .or_default()
+                        .client_observations
+                        .insert(
+                            client_id.clone(),
+                            LiveClientObservation {
+                                decision,
+                                observed_at_utc: timestamp,
+                            },
+                        )
+                        .is_some()
+                    {
+                        return Err(invalid_event(
+                            line,
+                            "projecting live round state",
+                            format!("duplicate decision for {client_id:?} in round {round}"),
+                        ));
+                    }
+                }
+                "round_aggregated" => {
+                    let round = required_round(line, &event, "round_aggregated")?;
+                    let aggregate: RoundAggregatedPayload =
+                        decode_payload(line, event.payload, "round_aggregated")?;
+                    validate_round_aggregated(line, &aggregate)?;
+                    if rounds
+                        .entry(round)
+                        .or_default()
+                        .aggregated_at_utc
+                        .replace(timestamp)
+                        .is_some()
+                    {
+                        return Err(invalid_event(
+                            line,
+                            "projecting live round state",
+                            format!("duplicate round_aggregated event for round {round}"),
+                        ));
+                    }
+                }
+                "evaluation" => {
+                    let round = required_round(line, &event, "evaluation")?;
+                    let evaluation: EvaluationPayload =
+                        decode_payload(line, event.payload, "evaluation")?;
+                    if evaluation.split == EvaluationSplit::Test
+                        && rounds
+                            .entry(round)
+                            .or_default()
+                            .test_evaluated_at_utc
+                            .replace(timestamp)
+                            .is_some()
+                    {
+                        return Err(invalid_event(
+                            line,
+                            "projecting live round state",
+                            format!("duplicate test evaluation event for round {round}"),
+                        ));
+                    }
+                }
+                _ => {}
+            }
+            Ok(())
+        })?;
+
+        let Some((round, parts)) = rounds
+            .into_iter()
+            .rev()
+            .find(|(_, parts)| parts.started.is_some())
+        else {
+            return Ok(None);
+        };
+        let started = parts
+            .started
+            .expect("the latest round was selected only when round_started exists");
+        let mut updated_at_utc = started.timestamp;
+        for observation in parts.client_observations.values() {
+            updated_at_utc = updated_at_utc.max(observation.observed_at_utc);
+        }
+        if let Some(timestamp) = parts.aggregated_at_utc {
+            updated_at_utc = updated_at_utc.max(timestamp);
+        }
+        if let Some(timestamp) = parts.test_evaluated_at_utc {
+            updated_at_utc = updated_at_utc.max(timestamp);
+        }
+
+        Ok(Some(LiveRoundObservation {
+            round,
+            started_at_utc: started.timestamp,
+            updated_at_utc,
+            selected_client_ids: started.selected_client_ids,
+            selected_client_count: started.selected_client_count,
+            client_observations: parts.client_observations,
+            aggregated_at_utc: parts.aggregated_at_utc,
+            test_evaluated_at_utc: parts.test_evaluated_at_utc,
+        }))
+    }
+
+    /// Returns a bounded metadata-only revision for update-stream invalidation.
+    pub(crate) fn revision(&self) -> Result<RunArtifactRevision, ArtifactError> {
+        let mut entries = Vec::new();
+        for &(name, _) in PUBLIC_ARTIFACTS {
+            let path = self.run_dir.join(name);
+            let metadata = match fs::symlink_metadata(&path) {
+                Ok(metadata) => metadata,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                Err(source) => {
+                    return Err(ArtifactError::Io {
+                        artifact: name,
+                        line: None,
+                        source,
+                    });
+                }
+            };
+            if metadata.file_type().is_symlink() || !metadata.is_file() {
+                return Err(ArtifactError::UnsafePath {
+                    context: "approved artifacts must be regular files inside the run directory",
+                });
+            }
+            let size_bytes = if name == EVENTS_ARTIFACT {
+                self.committed_event_bytes(metadata.len())?
+            } else {
+                metadata.len()
+            };
+            entries.push(RunArtifactRevisionEntry { name, size_bytes });
+        }
+        Ok(RunArtifactRevision { entries })
+    }
+
+    fn committed_event_bytes(&self, file_length: u64) -> Result<u64, ArtifactError> {
+        if self.event_tail == EventTail::Complete || file_length == 0 {
+            return Ok(file_length);
+        }
+        let max_scan_length = file_length.min(MAX_EVENT_LINE_BYTES as u64 + 1);
+        let mut file = self.open_file(EVENTS_ARTIFACT)?;
+        let mut buffer = [0_u8; EVENT_TAIL_SCAN_CHUNK_BYTES];
+        let mut scanned = 0_u64;
+        while scanned < max_scan_length {
+            let chunk_length =
+                (max_scan_length - scanned).min(EVENT_TAIL_SCAN_CHUNK_BYTES as u64) as usize;
+            let chunk_start = file_length - scanned - chunk_length as u64;
+            file.seek(SeekFrom::Start(chunk_start))
+                .map_err(|source| ArtifactError::Io {
+                    artifact: EVENTS_ARTIFACT,
+                    line: None,
+                    source,
+                })?;
+            file.read_exact(&mut buffer[..chunk_length])
+                .map_err(|source| ArtifactError::Io {
+                    artifact: EVENTS_ARTIFACT,
+                    line: None,
+                    source,
+                })?;
+            if let Some(position) = buffer[..chunk_length]
+                .iter()
+                .rposition(|byte| *byte == b'\n')
+            {
+                return Ok(chunk_start + position as u64 + 1);
+            }
+            scanned += chunk_length as u64;
+        }
+        if file_length > MAX_EVENT_LINE_BYTES as u64 {
+            return Err(ArtifactError::InvalidData {
+                artifact: EVENTS_ARTIFACT,
+                line: None,
+                context: "reading committed event tail",
+                message: format!("event exceeds the {MAX_EVENT_LINE_BYTES}-byte line limit"),
+            });
+        }
+        Ok(0)
     }
 
     /// Reads the curated display samples and joins them with partition summaries.
@@ -650,9 +925,32 @@ impl Error for ArtifactError {
 #[derive(Debug, Deserialize)]
 struct EventEnvelope {
     schema_version: String,
+    timestamp_utc: DateTime<Utc>,
     event_type: String,
     round: Option<u32>,
     payload: Value,
+}
+
+#[derive(Debug, Deserialize)]
+struct RoundStartedPayload {
+    #[serde(default)]
+    selected_client_ids: Option<Vec<String>>,
+    #[serde(default)]
+    selected_client_count: Option<usize>,
+}
+
+struct LiveRoundStart {
+    timestamp: DateTime<Utc>,
+    selected_client_ids: Option<Vec<String>>,
+    selected_client_count: usize,
+}
+
+#[derive(Default)]
+struct LiveRoundParts {
+    started: Option<LiveRoundStart>,
+    client_observations: BTreeMap<String, LiveClientObservation>,
+    aggregated_at_utc: Option<DateTime<Utc>>,
+    test_evaluated_at_utc: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -980,6 +1278,13 @@ fn validate_client_decision(line: usize, decision: &ClientDecision) -> Result<()
         ));
     }
     Ok(())
+}
+
+fn is_logical_client_id(value: &str) -> bool {
+    let Some(digits) = value.strip_prefix("client-") else {
+        return false;
+    };
+    digits.len() >= 2 && digits.bytes().all(|byte| byte.is_ascii_digit())
 }
 
 fn validate_samples(

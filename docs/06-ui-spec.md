@@ -39,6 +39,7 @@ Mode selects the experiment runtime; it is not a container-count control. The da
 - accuracy and loss chart;
 - malicious weight mass and accepted-client chart;
 - timing breakdown;
+- current-round logical-client or aggregate-only activity overview;
 - round selector;
 - client decision table;
 - selected-round Flower node phase comparison;
@@ -49,6 +50,18 @@ Mode selects the experiment runtime; it is not a container-count control. The da
 For `flower-secaggplus`, replace all client/detector/robustness panels with an aggregate-only explanation and protocol-cost views. Do not request or render client decisions, fingerprints, anomaly/trust/weight data, malicious weight mass, detector rates, or honest-oracle distance even if stale historical data contains those fields. Show global accuracy/loss, protocol participant/dropout counts, four SecAgg+ stage walls, total protocol wall, and the explicitly non-wire Flower record payload estimate.
 
 For `flower-visible`, compare the fixed client-reported startup/setup, training, attack-injection, and application-serialization phases for the selected round, with total wall shown separately from its contained phases. Mark these values as untrusted operational telemetry that never feeds the detector. The Flower transport-and-scheduling residual may be shown across rounds only as a server-derived estimate that partly depends on the maximum untrusted client-reported total. Its label and help text must state that trust boundary and explain that it combines dispatch, queueing, SuperExec scheduling, transport, reply collection, and decoding rather than measuring pure network latency. Historical records with no node timings show an unavailable state; the UI never substitutes zeroes. SecAgg+ labels its aggregate masked-vector collection stage as containing training, masking, transfer, and waits rather than presenting fabricated per-client encryption timings.
+
+The current-round activity overview sits after the federation trace and before
+the detail tabs. It shows all configured logical clients up to the deployment
+limit, de-emphasizes clients not selected in the current round, and uses text
+plus a segmented milestone rail. Flower-visible cards expose only selection,
+awaiting-reply, reported, and round-complete milestones. The server cannot see a
+client's active startup, training, attack, serialization, or pure transfer phase,
+so the dashboard never guesses one; detailed client-reported phases appear only
+after the reply. Local-research cards describe logical clients rather than
+containers. Aggregate-only SecAgg+ replaces the grid with selected-participant
+count, overall round state, and a privacy explanation, with no identities or
+per-client timings.
 
 ### `/compare?ids=a,b`
 
@@ -81,14 +94,28 @@ Use TanStack Table only for this data grid:
 
 Default sorting should place rejected/high-anomaly clients first. Support column visibility and a simple client-ID/reason filter. Avoid server-side pagination until runs exceed a few thousand rows.
 
-## Polling
+## Live updates and polling
 
-Suggested SWR intervals:
+The experiment detail page opens one SWR-managed SSE subscription while a run
+is queued or running. SSE messages are bounded invalidation hints rather than a
+second server-state cache: lifecycle changes revalidate the experiment and live
+snapshot, event changes revalidate the live snapshot plus metrics and the
+visible client round, and artifact changes revalidate artifact-backed views.
+The browser coalesces bursts before revalidation. A reconnect immediately
+refreshes current state; terminal status triggers one final refresh and closes
+the stream.
+
+Polling remains mandatory fallback and safety coverage. Suggested SWR intervals:
 
 - running experiment status: 1000 ms;
 - metrics series: 1500–2500 ms;
 - selected-round client table: 1000–2000 ms;
 - completed run: polling disabled.
+
+While SSE is connected, active resources may relax to 10-second safety polling
+and slow artifact resources to 30 seconds. Connecting or disconnected streams
+use the faster intervals above. The UI identifies live, connecting, polling
+fallback, and recorded states with visible text rather than color alone.
 
 Use conditional keys to stop fetching when no experiment is selected. Back off or show a disconnected indicator after repeated failures.
 
@@ -118,6 +145,13 @@ the committed coss source components; TanStack Table remains isolated to the
 client-decision grid and ECharts owns experiment plots. Bounded metric and client
 endpoints are followed through every page, active runs poll until terminal, and a
 final revalidation captures the terminal response before polling stops.
+
+Active detail pages also consume a strict live-round snapshot and one
+deduplicated SWR subscription over server-sent events. The stream only drives
+targeted SWR revalidation; it does not replace SWR or maintain a parallel copy of
+experiment data. A responsive milestone grid updates server-observed round wait
+locally between snapshots while preserving the client/server timing trust
+boundary.
 
 The public API currently exposes artifact metadata but no download route, and
 does not expose authoritative run-duration timestamps. The UI therefore labels

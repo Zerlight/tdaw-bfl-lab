@@ -41,6 +41,7 @@
         "num_clients": {
           "type": "integer",
           "minimum": 2,
+          "maximum": 500,
           "description": "Number of logical data partitions/clients, not a request to create containers."
         },
         "partition": { "enum": ["iid", "dirichlet"] },

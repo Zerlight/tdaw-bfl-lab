@@ -5,6 +5,7 @@ mod flower;
 mod local;
 mod readiness;
 mod routes;
+mod updates;
 
 use std::collections::HashMap;
 use std::fs;
@@ -13,7 +14,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::json;
-use tokio::sync::{Mutex, OwnedMutexGuard};
+use tokio::sync::{Mutex, OwnedMutexGuard, Semaphore};
 use tokio::task::JoinHandle;
 use tracing::{error, warn};
 use uuid::Uuid;
@@ -55,6 +56,10 @@ pub struct ControlPlaneSettings {
     pub stop_timeout: Duration,
     /// Interval used to poll supervised local processes and Flower runs.
     pub reconciliation_interval: Duration,
+    /// Interval used to observe lifecycle and committed artifact changes for SSE.
+    pub update_poll_interval: Duration,
+    /// Maximum number of concurrent experiment update streams.
+    pub max_update_streams: usize,
 }
 
 /// Cloneable application state and lifecycle service.
@@ -75,6 +80,8 @@ pub struct ControlPlane {
     flower_control_directory: PathBuf,
     stop_timeout: Duration,
     reconciliation_interval: Duration,
+    update_poll_interval: Duration,
+    update_stream_slots: Arc<Semaphore>,
 }
 
 impl ControlPlane {
@@ -105,9 +112,13 @@ impl ControlPlane {
             &settings.flower_control_directory,
             "Flower control directory",
         )?;
-        if settings.stop_timeout.is_zero() || settings.reconciliation_interval.is_zero() {
+        if settings.stop_timeout.is_zero()
+            || settings.reconciliation_interval.is_zero()
+            || settings.update_poll_interval.is_zero()
+            || settings.max_update_streams == 0
+        {
             return Err(ControlPlaneError::InvalidSettings(
-                "timeouts and reconciliation intervals must be positive",
+                "timeouts, polling intervals, and stream capacity must be positive",
             ));
         }
 
@@ -127,6 +138,8 @@ impl ControlPlane {
             flower_control_directory,
             stop_timeout: settings.stop_timeout,
             reconciliation_interval: settings.reconciliation_interval,
+            update_poll_interval: settings.update_poll_interval,
+            update_stream_slots: Arc::new(Semaphore::new(settings.max_update_streams)),
         })
     }
 

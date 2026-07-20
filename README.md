@@ -151,7 +151,7 @@ curl -fsS http://127.0.0.1:8787/healthz | jq
 curl -fsS http://127.0.0.1:8787/api/v1/deployment-readiness | jq
 ```
 
-Open [http://localhost:3000](http://localhost:3000). The dashboard creates experiments from committed presets, checks deployment readiness before starting Flower runs, follows lifecycle state, surfaces bounded backend failure diagnostics, visualizes round-level utility and robustness, compares visible Flower node phase timings, drills into per-client evidence, and compares two compatible runs.
+Open [http://localhost:3000](http://localhost:3000). The dashboard creates experiments from committed presets, checks deployment readiness before starting Flower runs, follows lifecycle state through SSE-backed SWR refreshes, summarizes current-round node milestones and accumulated timing, surfaces bounded backend failure diagnostics, visualizes round-level utility and robustness, drills into per-client evidence, and compares two compatible runs.
 
 Default loopback ports are:
 
