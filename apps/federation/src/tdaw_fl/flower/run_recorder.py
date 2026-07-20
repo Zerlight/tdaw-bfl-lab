@@ -24,8 +24,17 @@ from ..experiment import (
 from ..metrics import decision_metrics, l2_distance
 from ..model import EvalMetrics, build_model, evaluate, evaluate_vector, load_model_vector
 from .identity import ManifestClientIdentity
-from .protocol import single_vector
+from .protocol import (
+    NODE_ATTACK_INJECTION_MS_KEY,
+    NODE_SERIALIZATION_MS_KEY,
+    NODE_STARTUP_MS_KEY,
+    NODE_TOTAL_MS_KEY,
+    NODE_TRAINING_MS_KEY,
+    single_vector,
+)
 from .strategy import VisibleStrategyRoundResult
+
+_NODE_TIMING_ARITHMETIC_RELATIVE_TOLERANCE = 1e-9
 
 
 @dataclass
@@ -174,7 +183,15 @@ class FlowerRunRecorder:
             else set()
         )
 
-        for identity, metrics, decision in zip(identities, client_metrics, decisions, strict=True):
+        node_timing_phases = [_client_reported_node_timing(metrics) for metrics in client_metrics]
+        client_total_walls_ms = [phases["total"] for phases in node_timing_phases]
+        for identity, metrics, decision, phases in zip(
+            identities,
+            client_metrics,
+            decisions,
+            node_timing_phases,
+            strict=True,
+        ):
             client_id = identity.client_id
             self._writer.emit(
                 "client_decision",
@@ -198,6 +215,10 @@ class FlowerRunRecorder:
                     "trust": float(decision["trust"]),
                     "weight": float(decision["normalized_weight"]),
                     "weight_is_defined": bool(decision["weight_is_defined"]),
+                    "node_timing": {
+                        "source": "client_reported",
+                        "phases_ms": phases,
+                    },
                     "training": {
                         "local_loss": _finite_metric(metrics, "train-loss"),
                         "examples_processed": _positive_integer_metric(
@@ -229,6 +250,14 @@ class FlowerRunRecorder:
             None if oracle is None else l2_distance(result.aggregation.aggregate, oracle)
         )
         approximate_communication_bytes = int(2 * len(client_ids) * self._model_vector_bytes)
+        flower_client_total_max = max(client_total_walls_ms)
+        transport_and_scheduling_residual_ms = max(
+            0.0,
+            result.round_wall_ms
+            - flower_client_total_max
+            - pending.server_validation_ms
+            - result.aggregation_wall_ms,
+        )
         timing_ms = {
             "model_training": sum(
                 _nonnegative_metric(metrics, "model-training-wall-ms") for metrics in client_metrics
@@ -240,6 +269,8 @@ class FlowerRunRecorder:
             "aggregation_wall": result.aggregation_wall_ms,
             "test_evaluation": test_evaluation_ms,
             "flower_round_through_aggregation": result.round_wall_ms,
+            "flower_client_total_max": flower_client_total_max,
+            "flower_transport_and_scheduling_residual": transport_and_scheduling_residual_ms,
             **algorithm_timing_ms(
                 self._config.aggregation.method,
                 result.aggregation.timings,
@@ -341,3 +372,27 @@ def _positive_integer_metric(metrics: MetricRecord, key: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
         raise ValueError(f"client metric {key!r} must be a positive integer")
     return value
+
+
+def _client_reported_node_timing(metrics: MetricRecord) -> dict[str, float]:
+    phases = {
+        "startup": _nonnegative_metric(metrics, NODE_STARTUP_MS_KEY),
+        "training": _nonnegative_metric(metrics, NODE_TRAINING_MS_KEY),
+        "attack_injection": _nonnegative_metric(metrics, NODE_ATTACK_INJECTION_MS_KEY),
+        "serialization": _nonnegative_metric(metrics, NODE_SERIALIZATION_MS_KEY),
+        "total": _nonnegative_metric(metrics, NODE_TOTAL_MS_KEY),
+    }
+    leaf_sum = sum(
+        phases[name] for name in ("startup", "training", "attack_injection", "serialization")
+    )
+    if not math.isfinite(leaf_sum):
+        raise ValueError("client-reported node timing leaf sum must be finite")
+    tolerance = (
+        max(abs(leaf_sum), abs(phases["total"]), 1.0) * _NODE_TIMING_ARITHMETIC_RELATIVE_TOLERANCE
+    )
+    if phases["total"] + tolerance < leaf_sum:
+        raise ValueError(
+            "client-reported node timing total must contain the four leaf phases; "
+            f"leaf sum is {leaf_sum}, total is {phases['total']}"
+        )
+    return phases

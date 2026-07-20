@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 import torch
-from flwr.app import Context, Message, RecordDict
+from flwr.app import Context, Message, MetricRecord, RecordDict
 from torch.utils.data import TensorDataset
 
 from tdaw_fl.artifacts import verify_run_artifacts
@@ -14,6 +14,7 @@ from tdaw_fl.data import DatasetBundle
 from tdaw_fl.events import hash_json
 from tdaw_fl.flower.client_app import train
 from tdaw_fl.flower.protocol import NUM_PARTITIONS_KEY, PARTITION_ID_KEY
+from tdaw_fl.flower.run_recorder import _client_reported_node_timing
 from tdaw_fl.flower.run_registry import PROJECT_RUN_ID_KEY, RUN_REGISTRY_ENV
 from tdaw_fl.flower.server_app import main
 from tdaw_fl.model import build_model, model_vector
@@ -69,6 +70,21 @@ class InProcessFlowerGrid:
             )
             replies.append(train(request, client_context))
         return replies
+
+
+def test_rejects_client_timing_whose_total_does_not_contain_leaf_phases() -> None:
+    metrics = MetricRecord(
+        {
+            "node-startup-ms": 1.0,
+            "node-training-ms": 5.0,
+            "node-attack-injection-ms": 0.25,
+            "node-serialization-ms": 0.5,
+            "node-total-ms": 6.5,
+        }
+    )
+
+    with pytest.raises(ValueError, match="total must contain the four leaf phases"):
+        _client_reported_node_timing(metrics)
 
 
 def test_small_flower_message_simulation_completes_with_shared_client_runtime(
@@ -168,5 +184,35 @@ def test_small_flower_message_simulation_completes_with_shared_client_runtime(
     assert events[0]["payload"]["flower_run_id"] == str(FLOWER_RUN_ID)
     assert events[-1]["event_type"] == "run_completed"
     assert sum(event["event_type"] == "client_decision" for event in events) == 2
+    decisions = [event for event in events if event["event_type"] == "client_decision"]
+    client_totals = []
+    for decision in decisions:
+        node_timing = decision["payload"]["node_timing"]
+        assert node_timing["source"] == "client_reported"
+        assert set(node_timing["phases_ms"]) == {
+            "startup",
+            "training",
+            "attack_injection",
+            "serialization",
+            "total",
+        }
+        assert all(value >= 0.0 for value in node_timing["phases_ms"].values())
+        assert node_timing["phases_ms"]["total"] + 1e-6 >= sum(
+            node_timing["phases_ms"][name]
+            for name in ("startup", "training", "attack_injection", "serialization")
+        )
+        client_totals.append(node_timing["phases_ms"]["total"])
+    aggregate = next(event for event in events if event["event_type"] == "round_aggregated")
+    timing_ms = aggregate["payload"]["timing_ms"]
+    assert timing_ms["flower_client_total_max"] == pytest.approx(max(client_totals))
+    assert timing_ms["flower_transport_and_scheduling_residual"] == pytest.approx(
+        max(
+            0.0,
+            timing_ms["flower_round_through_aggregation"]
+            - timing_ms["flower_client_total_max"]
+            - timing_ms["server_validation"]
+            - timing_ms["aggregation_wall"],
+        )
+    )
     assert [node["observed_node_id"] for node in node_manifest["nodes"]] == ["301", "502"]
     verify_run_artifacts(run_dir, Path("schemas/event.schema.json"))

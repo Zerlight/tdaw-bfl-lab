@@ -406,6 +406,8 @@ def test_secaggplus_server_emits_only_aggregate_observations(
     assert not (run_dir / "malicious-clients.json").exists()
     assert (run_dir / "malicious-clients.private.json").is_file()
     assert "client_decision" not in event_types
+    assert not any("node_timing" in event["payload"] for event in events)
+    assert "node_timing" not in json.dumps(summary)
     assert started["payload"]["observability"] == "aggregate_only"
     assert started["payload"]["flower_run_id"] == str(FLOWER_RUN_ID)
     assert started["payload"]["secure_aggregation"]["protocol"] == "SecAgg+"

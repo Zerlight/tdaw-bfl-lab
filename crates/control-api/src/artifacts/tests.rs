@@ -163,6 +163,42 @@ fn test_evaluation(round: u32, accuracy: f64) -> Value {
     )
 }
 
+fn client_payload_with_node_timing() -> Value {
+    json!({
+        "client_id": "client-00",
+        "sample_count": 50,
+        "is_malicious_ground_truth": false,
+        "is_configured_malicious_client": false,
+        "attack_type_ground_truth": "none",
+        "accepted": true,
+        "reason_codes": [],
+        "component_scores": {
+            "norm": 0.0,
+            "direction": 0.0,
+            "sign": 0.0,
+            "temporal": 0.0,
+            "validation": 0.0,
+        },
+        "anomaly_score": 0.0,
+        "anomaly_innovation": 0.0,
+        "trust": 1.0,
+        "weight": 1.0,
+        "weight_is_defined": true,
+        "fingerprint": null,
+        "node_timing": {
+            "source": "client_reported",
+            "phases_ms": {
+                "startup": 1.0,
+                "training": 5.0,
+                "attack_injection": 0.5,
+                "serialization": 0.5,
+                "total": 7.5,
+            },
+        },
+        "training": {"must_not_reach_api": 1.0},
+    })
+}
+
 #[test]
 fn joins_complete_metrics_and_applies_after_round() {
     let test_run = TestRun::new();
@@ -180,6 +216,36 @@ fn joins_complete_metrics_and_applies_after_round() {
     assert_eq!(metrics[0].round, 2);
     assert_eq!(metrics[0].test_accuracy, 0.9);
     assert_eq!(metrics[0].aggregation_method, AggregationMethod::Fedavg);
+    assert!(
+        metrics[0]
+            .timing_ms
+            .flower_round_through_aggregation
+            .is_none()
+    );
+    assert!(metrics[0].timing_ms.flower_client_total_max.is_none());
+    assert!(
+        metrics[0]
+            .timing_ms
+            .flower_transport_and_scheduling_residual
+            .is_none()
+    );
+}
+
+#[test]
+fn projects_optional_flower_round_timing_fields() {
+    let test_run = TestRun::new();
+    let mut aggregate = aggregated(1);
+    aggregate["payload"]["timing_ms"]["flower_round_through_aggregation"] = json!(19.0);
+    aggregate["payload"]["timing_ms"]["flower_client_total_max"] = json!(12.0);
+    aggregate["payload"]["timing_ms"]["flower_transport_and_scheduling_residual"] = json!(4.0);
+    test_run.write_events(&[aggregate, test_evaluation(1, 0.8)]);
+
+    let metrics = test_run.artifacts().metrics(0).expect("query metrics");
+    let timing = &metrics[0].timing_ms;
+
+    assert_eq!(timing.flower_round_through_aggregation, Some(19.0));
+    assert_eq!(timing.flower_client_total_max, Some(12.0));
+    assert_eq!(timing.flower_transport_and_scheduling_residual, Some(4.0));
 }
 
 #[test]
@@ -519,6 +585,65 @@ fn baseline_client_decision_with_zero_component_scores_decodes() {
     assert_eq!(clients[0].component_scores.sign, 0.0);
     assert_eq!(clients[0].component_scores.temporal, 0.0);
     assert_eq!(clients[0].component_scores.validation, 0.0);
+    assert!(clients[0].node_timing.is_none());
+}
+
+#[test]
+fn client_projection_exposes_only_fixed_node_timing_telemetry() {
+    let test_run = TestRun::new();
+    test_run.write_events(&[event(
+        "client_decision",
+        Some(1),
+        client_payload_with_node_timing(),
+    )]);
+
+    let clients = test_run.artifacts().clients(1).expect("query clients");
+    let timing = clients[0]
+        .node_timing
+        .as_ref()
+        .expect("node timing must be projected");
+    assert_eq!(timing.source, NodeTimingSource::ClientReported);
+    assert_eq!(timing.phases_ms.training, 5.0);
+    assert_eq!(timing.phases_ms.total, 7.5);
+
+    let encoded = serde_json::to_value(&clients[0]).expect("serialize projected client");
+    assert_eq!(encoded["node_timing"]["phases_ms"]["startup"], 1.0);
+    assert!(encoded.get("training").is_none());
+}
+
+#[test]
+fn client_node_timing_rejects_unknown_phase_fields() {
+    let test_run = TestRun::new();
+    let mut payload = client_payload_with_node_timing();
+    payload["node_timing"]["phases_ms"]["encryption"] = json!(1.0);
+    test_run.write_events(&[event("client_decision", Some(1), payload)]);
+
+    let error = test_run
+        .artifacts()
+        .clients(1)
+        .expect_err("unknown timing phases must violate the event contract");
+
+    assert!(error.to_string().contains("validating event schema"));
+    assert!(error.to_string().contains("/payload/node_timing/phases_ms"));
+}
+
+#[test]
+fn client_node_timing_total_must_contain_leaf_phases() {
+    let test_run = TestRun::new();
+    let mut payload = client_payload_with_node_timing();
+    payload["node_timing"]["phases_ms"]["total"] = json!(6.5);
+    test_run.write_events(&[event("client_decision", Some(1), payload)]);
+
+    let error = test_run
+        .artifacts()
+        .clients(1)
+        .expect_err("node total must contain all leaf phases");
+
+    assert!(
+        error
+            .to_string()
+            .contains("node_timing.phases_ms.total must contain the four leaf phases")
+    );
 }
 
 #[test]

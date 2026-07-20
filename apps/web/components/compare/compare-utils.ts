@@ -144,7 +144,7 @@ export const aggregateOnlyTimingRows: typeof timingRows = [
   },
   {
     key: "secaggplus_collect_masked_vectors",
-    label: "Collect masked vectors",
+    label: "Train, mask & collect",
     kind: "leaf",
   },
   { key: "secaggplus_unmask", label: "SecAgg+ unmask", kind: "leaf" },

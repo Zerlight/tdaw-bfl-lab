@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 from dataclasses import asdict
 from pathlib import Path
@@ -26,6 +27,13 @@ REQUIRED_SUCCESS_ARTIFACTS = (
 MALICIOUS_CLIENTS_ARTIFACT = "malicious-clients.json"
 PRIVATE_MALICIOUS_CLIENTS_ARTIFACT = "malicious-clients.private.json"
 SECAGGPLUS_MODE = "flower-secaggplus"
+_NODE_TIMING_ARITHMETIC_RELATIVE_TOLERANCE = 1e-9
+_NODE_TIMING_LEAF_PHASES = (
+    "startup",
+    "training",
+    "attack_injection",
+    "serialization",
+)
 
 
 class ArtifactVerificationError(ValueError):
@@ -192,8 +200,35 @@ def _read_and_validate_events(
                 f"events.jsonl line {line_number}: schema validation failed at "
                 f"{validation_error.json_path}: {validation_error.message}"
             )
-        events.append((line_number, cast(dict[str, Any], value)))
+        event = cast(dict[str, Any], value)
+        _verify_node_timing_arithmetic(line_number, event)
+        events.append((line_number, event))
     return events
+
+
+def _verify_node_timing_arithmetic(line_number: int, event: dict[str, Any]) -> None:
+    if event["event_type"] != "client_decision":
+        return
+
+    payload = cast(dict[str, Any], event["payload"])
+    node_timing = payload.get("node_timing")
+    if node_timing is None:
+        return
+
+    phases = cast(dict[str, float], cast(dict[str, Any], node_timing)["phases_ms"])
+    leaf_sum = sum(phases[name] for name in _NODE_TIMING_LEAF_PHASES)
+    total = phases["total"]
+    if not math.isfinite(leaf_sum) or not math.isfinite(total):
+        raise ArtifactVerificationError(
+            f"events.jsonl line {line_number}: node_timing.phases_ms values must be finite"
+        )
+
+    tolerance = max(abs(leaf_sum), abs(total), 1.0) * _NODE_TIMING_ARITHMETIC_RELATIVE_TOLERANCE
+    if total + tolerance < leaf_sum:
+        raise ArtifactVerificationError(
+            f"events.jsonl line {line_number}: node_timing.phases_ms.total must contain the "
+            f"four leaf phases; leaf sum is {leaf_sum}, total is {total}"
+        )
 
 
 def _read_client_ids(value: Any, label: str) -> list[str]:

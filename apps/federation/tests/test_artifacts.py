@@ -246,6 +246,77 @@ def test_verifies_baseline_client_decision_with_zero_components(tmp_path: Path) 
     verify_run_artifacts(run_dir, EVENT_SCHEMA)
 
 
+def test_rejects_client_node_timing_total_below_leaf_sum(tmp_path: Path) -> None:
+    run_dir = tmp_path / "run"
+    _make_run(run_dir)
+    decision = _baseline_client_decision()
+    decision["payload"]["node_timing"] = {
+        "source": "client_reported",
+        "phases_ms": {
+            "startup": 1.0,
+            "training": 5.0,
+            "attack_injection": 0.5,
+            "serialization": 0.5,
+            "total": 6.5,
+        },
+    }
+    events = (run_dir / "events.jsonl").read_text(encoding="utf-8").splitlines()
+    events.insert(1, json.dumps(decision))
+    (run_dir / "events.jsonl").write_text("\n".join(events) + "\n", encoding="utf-8")
+
+    with pytest.raises(
+        ArtifactVerificationError,
+        match=r"line 2.*node_timing\.phases_ms\.total must contain the four leaf phases",
+    ):
+        verify_run_artifacts(run_dir, EVENT_SCHEMA)
+
+
+def test_accepts_client_node_timing_roundoff_within_tolerance(tmp_path: Path) -> None:
+    run_dir = tmp_path / "run"
+    _make_run(run_dir)
+    decision = _baseline_client_decision()
+    decision["payload"]["node_timing"] = {
+        "source": "client_reported",
+        "phases_ms": {
+            "startup": 1.0,
+            "training": 5.0,
+            "attack_injection": 0.5,
+            "serialization": 0.5,
+            "total": 7.0 - 7.0e-10,
+        },
+    }
+    events = (run_dir / "events.jsonl").read_text(encoding="utf-8").splitlines()
+    events.insert(1, json.dumps(decision))
+    (run_dir / "events.jsonl").write_text("\n".join(events) + "\n", encoding="utf-8")
+
+    verify_run_artifacts(run_dir, EVENT_SCHEMA)
+
+
+def test_rejects_nonfinite_client_node_timing(tmp_path: Path) -> None:
+    run_dir = tmp_path / "run"
+    _make_run(run_dir)
+    decision = _baseline_client_decision()
+    decision["payload"]["node_timing"] = {
+        "source": "client_reported",
+        "phases_ms": {
+            "startup": 1.0,
+            "training": float("inf"),
+            "attack_injection": 0.5,
+            "serialization": 0.5,
+            "total": float("inf"),
+        },
+    }
+    events = (run_dir / "events.jsonl").read_text(encoding="utf-8").splitlines()
+    events.insert(1, json.dumps(decision))
+    (run_dir / "events.jsonl").write_text("\n".join(events) + "\n", encoding="utf-8")
+
+    with pytest.raises(
+        ArtifactVerificationError,
+        match=r"line 2.*node_timing\.phases_ms values must be finite",
+    ):
+        verify_run_artifacts(run_dir, EVENT_SCHEMA)
+
+
 def test_rejects_baseline_client_decision_missing_component(tmp_path: Path) -> None:
     run_dir = tmp_path / "run"
     _make_run(run_dir)

@@ -22,6 +22,11 @@ PARTITION_ID_KEY = "partition-id"
 SERVER_ROUND_KEY = "server-round"
 
 NUM_EXAMPLES_KEY = "num-examples"
+NODE_STARTUP_MS_KEY = "node-startup-ms"
+NODE_TRAINING_MS_KEY = "node-training-ms"
+NODE_ATTACK_INJECTION_MS_KEY = "node-attack-injection-ms"
+NODE_SERIALIZATION_MS_KEY = "node-serialization-ms"
+NODE_TOTAL_MS_KEY = "node-total-ms"
 
 
 def canonical_flower_run_id(run_id: int) -> str:

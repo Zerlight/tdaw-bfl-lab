@@ -27,6 +27,7 @@ import {
   metricRoundAxis,
 } from "./metric-chart-card";
 import { SecureAggregationCharts } from "./secure-aggregation-charts";
+import { FlowerOrchestrationChart } from "./flower-orchestration-chart";
 import {
   errorMessage,
   formatMilliseconds,
@@ -526,6 +527,7 @@ export function ExperimentCharts({
             option={timingOption}
             title="Workflow timing"
           />
+          <FlowerOrchestrationChart metrics={metrics} theme={theme} />
           <MetricChartCard
             ariaLabel="Python conversion, Rust algorithm, and bridge wall timing in milliseconds by round"
             description="Conversion and algorithm leaves remain separate. Wall lines contain their leaf work and are never stacked."

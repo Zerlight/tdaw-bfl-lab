@@ -572,6 +572,12 @@ export const timingBreakdownSchema = z
     secaggplus_collect_masked_vectors: z.number().nonnegative().optional(),
     secaggplus_unmask: z.number().nonnegative().optional(),
     secaggplus_protocol: z.number().nonnegative().optional(),
+    flower_client_total_max: z.number().nonnegative().optional(),
+    flower_transport_and_scheduling_residual: z
+      .number()
+      .nonnegative()
+      .optional(),
+    flower_round_through_aggregation: z.number().nonnegative().optional(),
   })
   .strict();
 
@@ -698,6 +704,23 @@ export const roundMetricSchema = z
 
 export type RoundMetric = z.infer<typeof roundMetricSchema>;
 
+export const nodeTimingSchema = z
+  .object({
+    source: z.literal("client_reported"),
+    phases_ms: z
+      .object({
+        startup: z.number().nonnegative(),
+        training: z.number().nonnegative(),
+        attack_injection: z.number().nonnegative(),
+        serialization: z.number().nonnegative(),
+        total: z.number().nonnegative(),
+      })
+      .strict(),
+  })
+  .strict();
+
+export type NodeTiming = z.infer<typeof nodeTimingSchema>;
+
 export const clientDecisionSchema = z
   .object({
     client_id: z.string(),
@@ -714,6 +737,7 @@ export const clientDecisionSchema = z
     weight: z.number().min(0).max(1),
     weight_is_defined: z.boolean(),
     fingerprint: fingerprintSchema.nullable(),
+    node_timing: nodeTimingSchema.optional(),
   })
   .strict();
 

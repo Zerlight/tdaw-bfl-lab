@@ -42,6 +42,11 @@ from .protocol import (
     CONFIG_KEY,
     ENFORCE_NODE_CONFIG_KEY,
     METRICS_KEY,
+    NODE_ATTACK_INJECTION_MS_KEY,
+    NODE_SERIALIZATION_MS_KEY,
+    NODE_STARTUP_MS_KEY,
+    NODE_TOTAL_MS_KEY,
+    NODE_TRAINING_MS_KEY,
     NUM_EXAMPLES_KEY,
     NUM_PARTITIONS_KEY,
     PARTITION_ID_KEY,
@@ -83,6 +88,8 @@ class _ClientTrainingResult:
     local_train_ms: float
     model_training_wall_ms: float
     attack_injection_ms: float
+    startup_ms: float
+    submitted_delta_serialization_ms: float
 
 
 @app.train(mods=[_secaggplus_when_requested])
@@ -95,6 +102,7 @@ def train(msg: Message, context: Context) -> Message:
 
 def _train_visible(msg: Message, context: Context) -> Message:
     """Train one server-assigned logical partition and return a flat model delta."""
+    handler_started_at = time.perf_counter()
     arrays = msg.content.get(ARRAYS_KEY)
     config_record = msg.content.get(CONFIG_KEY)
     if not isinstance(arrays, ArrayRecord):
@@ -129,7 +137,15 @@ def _train_visible(msg: Message, context: Context) -> Message:
         config=config,
         server_round=server_round,
         partition_id=partition_id,
+        handler_started_at=handler_started_at,
     )
+    serialization_started = time.perf_counter()
+    submitted_delta_record = ArrayRecord([result.submitted_delta])
+    serialization_ms = (
+        result.submitted_delta_serialization_ms
+        + (time.perf_counter() - serialization_started) * 1000.0
+    )
+    total_ms = (time.perf_counter() - handler_started_at) * 1000.0
     metrics = MetricRecord(
         {
             NUM_EXAMPLES_KEY: result.sample_count,
@@ -139,11 +155,16 @@ def _train_visible(msg: Message, context: Context) -> Message:
             "model-training-wall-ms": result.model_training_wall_ms,
             "attack-injection-ms": result.attack_injection_ms,
             "submitted-update-l2-norm": float(np.linalg.norm(result.submitted_delta)),
+            NODE_STARTUP_MS_KEY: result.startup_ms,
+            NODE_TRAINING_MS_KEY: result.model_training_wall_ms,
+            NODE_ATTACK_INJECTION_MS_KEY: result.attack_injection_ms,
+            NODE_SERIALIZATION_MS_KEY: serialization_ms,
+            NODE_TOTAL_MS_KEY: total_ms,
         }
     )
     content = RecordDict(
         {
-            ARRAYS_KEY: ArrayRecord([result.submitted_delta]),
+            ARRAYS_KEY: submitted_delta_record,
             METRICS_KEY: metrics,
         }
     )
@@ -152,6 +173,7 @@ def _train_visible(msg: Message, context: Context) -> Message:
 
 def _train_secaggplus(msg: Message, context: Context) -> Message:
     """Return a full local model through Flower's legacy-compatible SecAgg+ record."""
+    handler_started_at = time.perf_counter()
     fitins = compat.recorddict_to_fitins(msg.content, keep_input=True)
     config_record = ConfigRecord(
         {key: cast(ConfigRecordValues, value) for key, value in fitins.config.items()}
@@ -182,6 +204,7 @@ def _train_secaggplus(msg: Message, context: Context) -> Message:
         config=config,
         server_round=server_round,
         partition_id=partition_id,
+        handler_started_at=handler_started_at,
     )
     updated_model = np.ascontiguousarray(base_vector + result.submitted_delta, dtype=np.float64)
     fitres = FitRes(
@@ -199,6 +222,7 @@ def _train_partition(
     config: ExperimentConfig,
     server_round: int,
     partition_id: int,
+    handler_started_at: float,
 ) -> _ClientTrainingResult:
     client_id = f"client-{partition_id:02d}"
     bundle = _load_bundle(config.data, config.run.seed)
@@ -223,6 +247,7 @@ def _train_partition(
     local_seed = derived_seed(config.run.seed, "local-train", server_round, client_id)
     set_global_determinism(local_seed)
     training_started = time.perf_counter()
+    startup_ms = (training_started - handler_started_at) * 1000.0
     honest_delta, train_metrics = train_local(
         model,
         training_dataset,
@@ -242,14 +267,19 @@ def _train_partition(
         )
         submitted_delta = apply_update_attack(honest_delta, config.attack, attack_rng)
     attack_injection_ms = (time.perf_counter() - attack_started) * 1000.0
+    serialization_started = time.perf_counter()
+    normalized_delta = np.ascontiguousarray(submitted_delta, dtype=np.float64)
+    submitted_delta_serialization_ms = (time.perf_counter() - serialization_started) * 1000.0
     return _ClientTrainingResult(
-        submitted_delta=np.ascontiguousarray(submitted_delta, dtype=np.float64),
+        submitted_delta=normalized_delta,
         sample_count=len(cast(Sized, training_dataset)),
         train_loss=train_metrics.loss,
         examples_processed=train_metrics.examples,
         local_train_ms=train_metrics.duration_ms,
         model_training_wall_ms=model_training_wall_ms,
         attack_injection_ms=attack_injection_ms,
+        startup_ms=startup_ms,
+        submitted_delta_serialization_ms=submitted_delta_serialization_ms,
     )
 
 

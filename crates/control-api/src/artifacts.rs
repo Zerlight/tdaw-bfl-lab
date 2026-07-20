@@ -23,8 +23,8 @@ mod types;
 pub use self::types::{
     AggregationBackend, AggregationMethod, AggregationObservability, AggregationVariant,
     ArtifactMetadata, ClientDecision, ClientSampleSummary, ComponentScores, DetectorMetrics,
-    DigitSample, Fingerprint, RoundMetric, SampleCatalog, SecaggplusCommunication,
-    SecureAggregationMetrics, TimingBreakdown,
+    DigitSample, Fingerprint, NodeTiming, NodeTimingPhases, NodeTimingSource, RoundMetric,
+    SampleCatalog, SecaggplusCommunication, SecureAggregationMetrics, TimingBreakdown,
 };
 
 const EVENTS_ARTIFACT: &str = "events.jsonl";
@@ -37,6 +37,7 @@ const MAX_EVENT_LINE_BYTES: usize = 1024 * 1024;
 const MAX_FAILURE_LOG_TAIL_BYTES: u64 = 16 * 1024;
 const MAX_SAMPLES_PER_CLIENT: usize = 3;
 const MAX_SAMPLE_DIMENSION: u16 = 28;
+const NODE_TIMING_ARITHMETIC_RELATIVE_TOLERANCE: f64 = 1e-9;
 const EVENT_SCHEMA: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../schemas/event.schema.json"
@@ -889,6 +890,32 @@ fn validate_round_aggregated(
 }
 
 fn validate_client_decision(line: usize, decision: &ClientDecision) -> Result<(), ArtifactError> {
+    if let Some(node_timing) = &decision.node_timing {
+        let phases = &node_timing.phases_ms;
+        let leaf_sum =
+            phases.startup + phases.training + phases.attack_injection + phases.serialization;
+        if !leaf_sum.is_finite() {
+            return Err(invalid_event(
+                line,
+                "validating client node timing arithmetic",
+                "node_timing.phases_ms leaf sum must be finite",
+            ));
+        }
+        let tolerance = leaf_sum.abs().max(phases.total.abs()).max(1.0)
+            * NODE_TIMING_ARITHMETIC_RELATIVE_TOLERANCE;
+        if phases.total + tolerance < leaf_sum {
+            return Err(invalid_event(
+                line,
+                "validating client node timing arithmetic",
+                format!(
+                    "node_timing.phases_ms.total must contain the four leaf phases; \
+                     leaf sum is {leaf_sum}, total is {}",
+                    phases.total
+                ),
+            ));
+        }
+    }
+
     let components = [
         ("norm", decision.component_scores.norm),
         ("direction", decision.component_scores.direction),

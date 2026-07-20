@@ -52,6 +52,38 @@ pub enum AggregationObservability {
     AggregateOnly,
 }
 
+/// Provenance of per-node timing telemetry.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NodeTimingSource {
+    /// Durations measured and reported by the logical client process.
+    ClientReported,
+}
+
+/// Fixed logical-client phase durations, measured in milliseconds.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct NodeTimingPhases {
+    /// Client preparation before the complete local-training call.
+    pub startup: f64,
+    /// Complete local-training call wall time.
+    pub training: f64,
+    /// Post-training experiment-harness attack transformation.
+    pub attack_injection: f64,
+    /// Application result serialization, excluding transport and TLS.
+    pub serialization: f64,
+    /// Client handler wall containing the four leaf phases.
+    pub total: f64,
+}
+
+/// Client-reported operational timing telemetry for one logical node.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct NodeTiming {
+    /// Measurement provenance; this telemetry is not trusted detector evidence.
+    pub source: NodeTimingSource,
+    /// Fixed phase durations in milliseconds.
+    pub phases_ms: NodeTimingPhases,
+}
+
 /// Server-observed Flower record payload sizes for one SecAgg+ round.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct SecaggplusCommunication {
@@ -185,6 +217,16 @@ pub struct TimingBreakdown {
     /// Total baseline aggregation path wall time.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub baseline_total_wall: Option<f64>,
+    /// Server-observed Flower round wall through completed aggregation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub flower_round_through_aggregation: Option<f64>,
+    /// Maximum client-reported total wall among contributing visible-update nodes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub flower_client_total_max: Option<f64>,
+    /// Server-derived orchestration estimate that partly depends on an untrusted
+    /// client-reported total; it is not pure network latency.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub flower_transport_and_scheduling_residual: Option<f64>,
     /// SecAgg+ setup-stage wall time.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub secaggplus_setup: Option<f64>,
@@ -302,6 +344,9 @@ pub struct ClientDecision {
     pub weight: f64,
     /// Whether `weight` is a meaningful contribution weight.
     pub weight_is_defined: bool,
+    /// Optional client-reported operational timing telemetry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node_timing: Option<NodeTiming>,
     /// Bounded update fingerprint values, when fingerprinting is available.
     pub fingerprint: Option<Fingerprint>,
 }

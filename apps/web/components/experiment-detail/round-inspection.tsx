@@ -18,6 +18,7 @@ import {
 import type { ClientDecision, RoundMetric } from "@/lib/types";
 import { ClientEvidence } from "./client-evidence";
 import { ClientInspector } from "./client-inspector";
+import { NodeTimingChart } from "./node-timing-chart";
 
 export function RoundInspection({
   activeRound,
@@ -42,6 +43,8 @@ export function RoundInspection({
   selectedClientId: string | null;
   selectedRound: number | null;
 }) {
+  const activeMetric = metrics?.find((metric) => metric.round === activeRound);
+
   return (
     <section
       className="grid min-w-0 gap-4"
@@ -107,6 +110,14 @@ export function RoundInspection({
             onSelect={onSelectClient}
             round={activeRound}
             selectedClientId={selectedClientId}
+          />
+          <NodeTimingChart
+            clients={clients}
+            flowerRoundObserved={
+              activeMetric?.timing_ms.flower_round_through_aggregation !==
+              undefined
+            }
+            round={activeRound}
           />
           <ClientInspector client={selectedClient} />
         </>

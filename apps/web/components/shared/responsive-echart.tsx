@@ -23,7 +23,9 @@ export function ResponsiveEChart({
     }
     resizeFrameRef.current = requestAnimationFrame(() => {
       resizeFrameRef.current = null;
-      chartRef.current?.resize({ height: "auto", width: "auto" });
+      const chart = chartRef.current;
+      if (!chart || chart.isDisposed()) return;
+      chart.resize({ height: "auto", width: "auto" });
     });
   }, []);
 

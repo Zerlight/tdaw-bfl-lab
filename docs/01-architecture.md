@@ -100,6 +100,7 @@ The control API never receives the Docker Engine socket. It supervises one local
 - number of local examples used;
 - flattened model delta;
 - bounded training metrics that are not trusted as security evidence;
+- fixed-shape, client-reported task timing phases that are not detector inputs;
 - timing/byte estimates.
 
 Do not transmit raw images or labels to the server in the Flower path. The local-process simulator may access all partitions because it is a simulation, but its interfaces should preserve the logical client/server boundary.
@@ -128,7 +129,7 @@ Only derived metadata and small samples:
 
 - run status and configuration;
 - per-round accuracy/loss/timing;
-- per-client fingerprint values, trust, score, weight, and status;
+- per-client fingerprint values, trust, score, weight, status, and bounded task timings in visible Flower mode;
 - label histograms and a small, intentionally selected set of display images;
 - comparison summaries.
 
@@ -154,7 +155,7 @@ flowchart TD
 
 Flower SecAgg+ securely sums masked vectors so the server can recover the aggregate without inspecting each client's unmasked vector. The separate mode uses Flower 1.32.1's official `SecAggPlusWorkflow`/`secaggplus_mod` pairing and sample-weighted FedAvg; server candidate validation and the Rust TDAW call are disabled. Consequently, it is incompatible with the default server-side fingerprint/weight pipeline unless the scoring computation itself is redesigned using secure computation, verified client predicates, or another cryptographic protocol. That redesign is outside the workshop MVP.
 
-SecAgg+ overhead is recorded as server-observed workflow stage wall time and Flower `Record.count_bytes()` payload totals. Those payload totals exclude transport framing and are not network-interface byte counters. The paired plain-model estimate remains separate so overhead is reported without overstating measurement precision.
+SecAgg+ overhead is recorded as server-observed workflow stage wall time and Flower `Record.count_bytes()` payload totals. The masked-vector collection stage includes client training, masking, transport, and protocol waits; it is not decomposed into invented per-client encryption or transfer measurements. Those payload totals exclude transport framing and are not network-interface byte counters. The paired plain-model estimate remains separate so overhead is reported without overstating measurement precision.
 
 ## Why not put everything in Rust?
 

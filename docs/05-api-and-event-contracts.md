@@ -155,7 +155,17 @@ Payload fields:
   "anomaly_innovation": -0.021,
   "trust": 0.91,
   "weight": 0.11,
-  "weight_is_defined": true
+  "weight_is_defined": true,
+  "node_timing": {
+    "source": "client_reported",
+    "phases_ms": {
+      "startup": 18.4,
+      "training": 224.7,
+      "attack_injection": 0.02,
+      "serialization": 3.1,
+      "total": 247.0
+    }
+  }
 }
 ```
 
@@ -166,6 +176,8 @@ Ground-truth malicious fields are simulator-only evaluation labels and must neve
 `weight_is_defined` is required. It is true for TDAW and FedAvg, and false for coordinate median and trimmed mean because those aggregators do not expose a meaningful per-client contribution weight. When it is false, `weight` is only a diagnostic placeholder.
 
 Visible FedAvg emits the five named component scores as neutral zeros, with zero anomaly and innovation and trust `1`. These are schema-compatible bookkeeping values, not TDAW detector evidence; the defined FedAvg weight is the actual normalized contribution weight.
+
+Flower-visible decisions may include the optional, fixed-shape `node_timing` record. Its `source` is `client_reported`; every value is diagnostic, untrusted, and excluded from fingerprinting, scoring, acceptance, and aggregation. `startup` runs from ClientApp handler entry through configuration, data, and model preparation immediately before `train_local`; it is task startup, not container or process boot. `training` is the complete `train_local` call wall, `attack_injection` is the configured simulator attack step, `serialization` covers contiguous-delta preparation and application-level Flower `ArrayRecord` encoding, and `total` runs from handler entry until that record is ready. Flower transport framing and time after the ClientApp returns are outside these client phases. Historical and non-Flower records may omit `node_timing`; consumers must not infer zeroes.
 
 `flower-secaggplus` emits no `client_decision` events. It does not synthesize empty fingerprints, zero anomaly scores, equal client weights, or client-level attack/detector labels.
 
@@ -205,9 +217,11 @@ The oracle is the sample-count-weighted mean of the submitted model deltas from 
 
 All `timing_ms` values are milliseconds. Every method emits `aggregation_wall`, `test_evaluation`, and `round_wall`. Visible-update methods additionally emit `model_training`, `attack_injection`, `server_validation`, and `python_array_conversion`. `model_training` sums complete per-client `train_local` call walls; `server_validation` sums complete base/candidate evaluation call walls.
 
+Flower-visible rounds additionally emit `flower_round_through_aggregation`, `flower_client_total_max`, and `flower_transport_and_scheduling_residual`. The first is the server-observed wall from Flower round configuration through visible aggregation. The second is the maximum untrusted client-reported `node_timing.phases_ms.total` among concurrently selected clients. The residual is the server-derived estimate `max(0, flower_round_through_aggregation - flower_client_total_max - server_validation - aggregation_wall)`. Because that estimate partly depends on the untrusted client-reported total, it is diagnostic rather than authoritative server timing. It combines dispatch, queueing, SuperExec scheduling, transport, reply collection, and server reply decoding. It is useful for diagnosing orchestration delay but is not a per-node transfer measurement or pure network latency; isolating those requires transport-level tracing.
+
 TDAW also emits `python_input_json_serialization`, `python_output_json_deserialization`, `bridge_call_wall`, `bridge_total_wall`, `rust_input_copy`, `rust_input_json_deserialization`, `rust_fingerprinting`, `rust_scoring_weighting`, `rust_aggregation`, `rust_output_array_conversion`, and `rust_output_json_serialization`. Baselines instead emit `baseline_aggregation` and `baseline_total_wall`.
 
-SecAgg+ instead emits `secaggplus_setup`, `secaggplus_share_keys`, `secaggplus_collect_masked_vectors`, `secaggplus_unmask`, and `secaggplus_protocol`. It does not expose client-reported per-client work as trusted server timing.
+SecAgg+ instead emits `secaggplus_setup`, `secaggplus_share_keys`, `secaggplus_collect_masked_vectors`, `secaggplus_unmask`, and `secaggplus_protocol`. The collect stage contains local training, secure masking, transport, and protocol waits at Flower's aggregate workflow boundary; the current system does not pretend those are separately measured encryption or transfer phases. SecAgg+ exposes no client-reported per-client work as trusted server timing.
 
 Wall totals overlap leaf phases and must not be added or stacked with their children. In particular, `bridge_call_wall` contains the Rust phases, `bridge_total_wall` contains the bridge path, `secaggplus_protocol` contains its four protocol stages, and `aggregation_wall` contains the selected aggregation path. `round_wall` runs from client selection through mode-specific aggregate bookkeeping; final aggregate/evaluation event writes occur afterward.
 

@@ -4,7 +4,15 @@
   "title": "TDAW-BFL JSONL event",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "event_id", "run_id", "timestamp_utc", "event_type", "round", "payload"],
+  "required": [
+    "schema_version",
+    "event_id",
+    "run_id",
+    "timestamp_utc",
+    "event_type",
+    "round",
+    "payload"
+  ],
   "properties": {
     "schema_version": { "enum": ["1.0.0", "2.0.0"] },
     "event_id": { "type": "string", "format": "uuid" },
@@ -58,27 +66,35 @@
       "properties": {
         "available": { "type": "boolean" },
         "reason": { "type": ["string", "null"] },
-        "low_weight_threshold": { "type": "number", "minimum": 0, "maximum": 1 },
+        "low_weight_threshold": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
         "malicious_support": { "type": "integer", "minimum": 0 },
         "honest_support": { "type": "integer", "minimum": 0 },
-        "honest_rejection_rate": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "honest_rejection_rate": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1
+        },
         "accepted_count": { "type": "integer", "minimum": 0 },
         "tpr": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
         "fpr": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
         "precision": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
         "f1": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
-        "malicious_weight_mass": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "malicious_weight_mass": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1
+        },
         "weight_entropy": { "type": ["number", "null"], "minimum": 0 }
       }
     },
     "timing_ms": {
       "type": "object",
       "additionalProperties": { "type": "number", "minimum": 0 },
-      "required": [
-        "aggregation_wall",
-        "test_evaluation",
-        "round_wall"
-      ],
+      "required": ["aggregation_wall", "test_evaluation", "round_wall"],
       "properties": {
         "model_training": { "type": "number", "minimum": 0 },
         "attack_injection": { "type": "number", "minimum": 0 },
@@ -88,7 +104,10 @@
         "round_wall": { "type": "number", "minimum": 0 },
         "python_array_conversion": { "type": "number", "minimum": 0 },
         "python_input_json_serialization": { "type": "number", "minimum": 0 },
-        "python_output_json_deserialization": { "type": "number", "minimum": 0 },
+        "python_output_json_deserialization": {
+          "type": "number",
+          "minimum": 0
+        },
         "bridge_call_wall": { "type": "number", "minimum": 0 },
         "bridge_total_wall": { "type": "number", "minimum": 0 },
         "rust_input_copy": { "type": "number", "minimum": 0 },
@@ -100,11 +119,47 @@
         "rust_output_json_serialization": { "type": "number", "minimum": 0 },
         "baseline_aggregation": { "type": "number", "minimum": 0 },
         "baseline_total_wall": { "type": "number", "minimum": 0 },
+        "flower_round_through_aggregation": { "type": "number", "minimum": 0 },
+        "flower_client_total_max": { "type": "number", "minimum": 0 },
+        "flower_transport_and_scheduling_residual": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Server-derived estimate that subtracts the maximum untrusted client-reported total plus server validation and aggregation from the server-observed round wall. It combines dispatch, queueing, SuperExec scheduling, transport, reply collection, and decoding; it is not pure network latency."
+        },
         "secaggplus_setup": { "type": "number", "minimum": 0 },
         "secaggplus_share_keys": { "type": "number", "minimum": 0 },
         "secaggplus_collect_masked_vectors": { "type": "number", "minimum": 0 },
         "secaggplus_unmask": { "type": "number", "minimum": 0 },
         "secaggplus_protocol": { "type": "number", "minimum": 0 }
+      }
+    },
+    "node_timing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "phases_ms"],
+      "properties": {
+        "source": {
+          "const": "client_reported",
+          "description": "Durations reported by the logical client's monotonic process clock; they are operational telemetry, not trusted detector evidence."
+        },
+        "phases_ms": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "startup",
+            "training",
+            "attack_injection",
+            "serialization",
+            "total"
+          ],
+          "properties": {
+            "startup": { "type": "number", "minimum": 0 },
+            "training": { "type": "number", "minimum": 0 },
+            "attack_injection": { "type": "number", "minimum": 0 },
+            "serialization": { "type": "number", "minimum": 0 },
+            "total": { "type": "number", "minimum": 0 }
+          }
+        }
       }
     },
     "secaggplus_communication": {
@@ -177,7 +232,11 @@
         "max_weight": { "type": "number", "exclusiveMinimum": 0 },
         "clipping_range": { "type": "number", "exclusiveMinimum": 0 },
         "quantization_range": { "type": "integer", "minimum": 1 },
-        "modulus_range": { "type": "integer", "minimum": 2, "maximum": 4294967296 },
+        "modulus_range": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 4294967296
+        },
         "timeout_seconds": { "type": "number", "exclusiveMinimum": 0 }
       }
     },
@@ -207,9 +266,15 @@
         "device": { "type": "string" },
         "model": { "type": "string" },
         "model_parameter_count": { "type": "integer", "minimum": 1 },
-        "aggregation_method": { "enum": ["fedavg", "coordinate_median", "trimmed_mean", "tdaw"] },
+        "aggregation_method": {
+          "enum": ["fedavg", "coordinate_median", "trimmed_mean", "tdaw"]
+        },
         "aggregation_variant": { "$ref": "#/$defs/tdaw_variant" },
-        "low_weight_threshold": { "type": "number", "minimum": 0, "maximum": 1 },
+        "low_weight_threshold": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
         "malicious_client_ids": {
           "type": "array",
           "items": { "type": "string" },
@@ -244,7 +309,9 @@
           },
           "else": {
             "required": ["low_weight_threshold", "malicious_client_ids"],
-            "properties": { "observability": { "const": "individual_updates" } },
+            "properties": {
+              "observability": { "const": "individual_updates" }
+            },
             "not": { "required": ["secure_aggregation"] }
           }
         },
@@ -325,7 +392,10 @@
         "attack_type_ground_truth": { "type": "string" },
         "accepted": { "type": "boolean" },
         "reason_codes": { "type": "array", "items": { "type": "string" } },
-        "fingerprint": { "type": ["object", "null"], "additionalProperties": true },
+        "fingerprint": {
+          "type": ["object", "null"],
+          "additionalProperties": true
+        },
         "component_scores": {
           "type": "object",
           "additionalProperties": false,
@@ -343,6 +413,7 @@
         "trust": { "type": "number", "minimum": 0, "maximum": 1 },
         "weight": { "type": "number", "minimum": 0, "maximum": 1 },
         "weight_is_defined": { "type": "boolean" },
+        "node_timing": { "$ref": "#/$defs/node_timing" },
         "training": { "type": "object", "additionalProperties": true }
       }
     },
@@ -357,7 +428,9 @@
         "approximate_communication_bytes"
       ],
       "properties": {
-        "aggregation_method": { "enum": ["fedavg", "coordinate_median", "trimmed_mean", "tdaw"] },
+        "aggregation_method": {
+          "enum": ["fedavg", "coordinate_median", "trimmed_mean", "tdaw"]
+        },
         "aggregation_variant": { "$ref": "#/$defs/tdaw_variant" },
         "aggregation_backend": {
           "enum": [
@@ -374,7 +447,10 @@
         "used_fallback": { "type": "boolean" },
         "detector": { "$ref": "#/$defs/detector" },
         "diagnostics": { "type": "object", "additionalProperties": true },
-        "oracle_honest_mean_distance": { "type": ["number", "null"], "minimum": 0 },
+        "oracle_honest_mean_distance": {
+          "type": ["number", "null"],
+          "minimum": 0
+        },
         "timing_ms": { "$ref": "#/$defs/timing_ms" },
         "approximate_communication_bytes": { "type": "integer", "minimum": 0 },
         "secure_aggregation": { "$ref": "#/$defs/secure_aggregation" }
@@ -382,7 +458,9 @@
       "allOf": [
         {
           "if": {
-            "properties": { "aggregation_backend": { "const": "flower_secaggplus" } },
+            "properties": {
+              "aggregation_backend": { "const": "flower_secaggplus" }
+            },
             "required": ["aggregation_backend"]
           },
           "then": {
@@ -421,7 +499,9 @@
               "oracle_honest_mean_distance"
             ],
             "not": { "required": ["secure_aggregation"] },
-            "properties": { "observability": { "const": "individual_updates" } },
+            "properties": {
+              "observability": { "const": "individual_updates" }
+            },
             "allOf": [
               {
                 "if": {
@@ -479,7 +559,9 @@
                   "properties": { "aggregation_method": { "const": "fedavg" } },
                   "required": ["aggregation_method"]
                 },
-                "then": { "properties": { "aggregation_backend": { "const": "numpy" } } }
+                "then": {
+                  "properties": { "aggregation_backend": { "const": "numpy" } }
+                }
               },
               {
                 "properties": {
@@ -513,7 +595,13 @@
     "run_completed_payload": {
       "type": "object",
       "additionalProperties": true,
-      "required": ["status", "final_accuracy", "best_accuracy", "duration_ms", "summary_path"],
+      "required": [
+        "status",
+        "final_accuracy",
+        "best_accuracy",
+        "duration_ms",
+        "summary_path"
+      ],
       "properties": {
         "status": { "const": "completed" },
         "final_accuracy": { "type": "number", "minimum": 0, "maximum": 1 },
@@ -525,7 +613,13 @@
     "run_failed_payload": {
       "type": "object",
       "additionalProperties": true,
-      "required": ["status", "duration_ms", "error_code", "error_message", "summary_path"],
+      "required": [
+        "status",
+        "duration_ms",
+        "error_code",
+        "error_message",
+        "summary_path"
+      ],
       "properties": {
         "status": { "const": "failed" },
         "duration_ms": { "type": "number", "minimum": 0 },

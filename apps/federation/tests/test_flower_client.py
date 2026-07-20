@@ -109,6 +109,19 @@ def test_client_uses_shared_training_and_returns_only_delta_and_numeric_metrics(
     metrics = reply.content[METRICS_KEY]
     assert metrics["num-examples"] == 4
     assert metrics["train-loss"] == 0.25
+    phase_metrics = {
+        "startup": metrics["node-startup-ms"],
+        "training": metrics["node-training-ms"],
+        "attack_injection": metrics["node-attack-injection-ms"],
+        "serialization": metrics["node-serialization-ms"],
+        "total": metrics["node-total-ms"],
+    }
+    assert all(isinstance(value, float) and value >= 0.0 for value in phase_metrics.values())
+    assert phase_metrics["training"] == metrics["model-training-wall-ms"]
+    assert phase_metrics["attack_injection"] == metrics["attack-injection-ms"]
+    assert phase_metrics["total"] + 1e-6 >= sum(
+        phase_metrics[name] for name in ("startup", "training", "attack_injection", "serialization")
+    )
     assert PARTITION_ID_KEY not in metrics
     assert "client-id" not in metrics
 

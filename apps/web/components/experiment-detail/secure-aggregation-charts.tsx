@@ -36,7 +36,7 @@ export function SecureAggregationCharts({
     { key: "secaggplus_share_keys", name: "Share keys" },
     {
       key: "secaggplus_collect_masked_vectors",
-      name: "Collect masked vectors",
+      name: "Train, mask & collect",
     },
     { key: "secaggplus_unmask", name: "Unmask" },
     { key: "secaggplus_protocol", name: "Protocol wall" },
@@ -136,7 +136,7 @@ export function SecureAggregationCharts({
     <>
       <MetricChartCard
         ariaLabel="SecAgg+ protocol stage and total wall timings in milliseconds by round"
-        description="Protocol wall time contains the individual SecAgg+ stages; the measurements are compared, never stacked or summed."
+        description="Protocol wall time contains the aggregate stages. SecAgg+ cannot expose per-client training, masking, or transfer splits at this aggregate-only boundary."
         option={protocolTimingOption}
         title="SecAgg+ protocol timing"
       />

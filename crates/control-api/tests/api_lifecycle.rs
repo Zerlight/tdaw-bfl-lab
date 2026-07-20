@@ -32,6 +32,87 @@ use self::support::*;
 
 const TEST_FLEET_CAPACITY: usize = 10;
 
+#[test]
+fn node_and_flower_round_timing_examples_match_openapi() {
+    let client = json!({
+        "client_id": "client-00",
+        "sample_count": 50,
+        "is_malicious_ground_truth": false,
+        "is_configured_malicious_client": false,
+        "attack_type_ground_truth": "none",
+        "accepted": true,
+        "reason_codes": [],
+        "component_scores": {
+            "norm": 0.0,
+            "direction": 0.0,
+            "sign": 0.0,
+            "temporal": 0.0,
+            "validation": 0.0,
+        },
+        "anomaly_score": 0.0,
+        "anomaly_innovation": 0.0,
+        "trust": 1.0,
+        "weight": 1.0,
+        "weight_is_defined": true,
+        "fingerprint": null,
+        "node_timing": {
+            "source": "client_reported",
+            "phases_ms": {
+                "startup": 1.0,
+                "training": 5.0,
+                "attack_injection": 0.5,
+                "serialization": 0.5,
+                "total": 7.5,
+            },
+        },
+    });
+    assert_openapi_schema("ClientDecision", &client);
+
+    let mut historical_client = client;
+    historical_client
+        .as_object_mut()
+        .expect("client fixture must be an object")
+        .remove("node_timing");
+    assert_openapi_schema("ClientDecision", &historical_client);
+
+    assert_openapi_schema(
+        "RoundMetric",
+        &json!({
+            "round": 1,
+            "test_accuracy": 0.8,
+            "test_loss": 0.5,
+            "aggregation_method": "fedavg",
+            "aggregation_variant": null,
+            "aggregation_backend": "numpy",
+            "detector": {
+                "available": true,
+                "reason": null,
+                "low_weight_threshold": 0.01,
+                "malicious_support": 0,
+                "honest_support": 2,
+                "honest_rejection_rate": 0.0,
+                "accepted_count": 2,
+                "tpr": null,
+                "fpr": 0.0,
+                "precision": null,
+                "f1": null,
+                "malicious_weight_mass": 0.0,
+                "weight_entropy": 0.69,
+            },
+            "oracle_honest_mean_distance": 0.0,
+            "timing_ms": {
+                "aggregation_wall": 3.0,
+                "test_evaluation": 4.0,
+                "round_wall": 20.0,
+                "flower_round_through_aggregation": 19.0,
+                "flower_client_total_max": 12.0,
+                "flower_transport_and_scheduling_residual": 4.0,
+            },
+            "approximate_communication_bytes": 1000,
+        }),
+    );
+}
+
 struct Harness {
     _temp: TempDir,
     control: ControlPlane,

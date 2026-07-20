@@ -22,7 +22,8 @@ import {
 } from "@/components/ui/progress";
 import { Separator } from "@/components/ui/separator";
 import type { ClientDecision } from "@/lib/types";
-import { formatScalar } from "./formatters";
+import { cn } from "@/lib/utils";
+import { formatMilliseconds, formatScalar } from "./formatters";
 
 function ScoreBar({ label, value }: { label: string; value: number }) {
   return (
@@ -78,6 +79,16 @@ export function ClientInspector({
         ["Finite ratio", fingerprint.finite_ratio],
       ] as const)
     : [];
+  const nodeTiming = client.node_timing;
+  const nodeTimingRows = nodeTiming
+    ? ([
+        ["Startup & data prep", nodeTiming.phases_ms.startup],
+        ["Training", nodeTiming.phases_ms.training],
+        ["Attack injection", nodeTiming.phases_ms.attack_injection],
+        ["Serialization", nodeTiming.phases_ms.serialization],
+        ["Client total", nodeTiming.phases_ms.total],
+      ] as const)
+    : [];
 
   return (
     <Card id="client-inspector">
@@ -93,7 +104,12 @@ export function ClientInspector({
         </CardAction>
       </CardHeader>
       <Separator />
-      <CardContent className="grid gap-6 pt-6 lg:grid-cols-3">
+      <CardContent
+        className={cn(
+          "grid gap-6 pt-6",
+          nodeTiming ? "lg:grid-cols-2 xl:grid-cols-4" : "lg:grid-cols-3",
+        )}
+      >
         <section aria-labelledby="decision-summary-title">
           <h3 className="font-medium text-sm" id="decision-summary-title">
             Decision summary
@@ -172,6 +188,34 @@ export function ClientInspector({
             </p>
           )}
         </section>
+
+        {nodeTiming ? (
+          <section aria-labelledby="node-timing-title">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-medium text-sm" id="node-timing-title">
+                Node timing
+              </h3>
+              <Badge variant="outline">Client-reported</Badge>
+            </div>
+            <dl className="mt-3 grid gap-2 text-sm">
+              {nodeTimingRows.map(([label, value]) => (
+                <div
+                  className="flex items-center justify-between gap-4 py-2"
+                  key={label}
+                >
+                  <dt className="text-muted-foreground">{label}</dt>
+                  <dd className="font-mono tabular-nums">
+                    {formatMilliseconds(value)}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            <p className="mt-3 text-muted-foreground text-xs">
+              Operational telemetry only; untrusted, excluded from detector
+              inputs, and not additive with the client total.
+            </p>
+          </section>
+        ) : null}
       </CardContent>
     </Card>
   );

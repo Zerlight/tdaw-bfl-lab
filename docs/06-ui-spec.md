@@ -41,11 +41,14 @@ Mode selects the experiment runtime; it is not a container-count control. The da
 - timing breakdown;
 - round selector;
 - client decision table;
+- selected-round Flower node phase comparison;
 - selected-client detail/fingerprint panel;
 - sample digit grid and label distribution;
 - artifact links.
 
 For `flower-secaggplus`, replace all client/detector/robustness panels with an aggregate-only explanation and protocol-cost views. Do not request or render client decisions, fingerprints, anomaly/trust/weight data, malicious weight mass, detector rates, or honest-oracle distance even if stale historical data contains those fields. Show global accuracy/loss, protocol participant/dropout counts, four SecAgg+ stage walls, total protocol wall, and the explicitly non-wire Flower record payload estimate.
+
+For `flower-visible`, compare the fixed client-reported startup/setup, training, attack-injection, and application-serialization phases for the selected round, with total wall shown separately from its contained phases. Mark these values as untrusted operational telemetry that never feeds the detector. The Flower transport-and-scheduling residual may be shown across rounds only as a server-derived estimate that partly depends on the maximum untrusted client-reported total. Its label and help text must state that trust boundary and explain that it combines dispatch, queueing, SuperExec scheduling, transport, reply collection, and decoding rather than measuring pure network latency. Historical records with no node timings show an unavailable state; the UI never substitutes zeroes. SecAgg+ labels its aggregate masked-vector collection stage as containing training, masking, transfer, and waits rather than presenting fabricated per-client encryption timings.
 
 ### `/compare?ids=a,b`
 
@@ -121,6 +124,13 @@ does not expose authoritative run-duration timestamps. The UI therefore labels
 artifact metadata and measured round timing explicitly rather than presenting
 invented links or duration values. Curated samples remain optional and a missing
 catalog is an expected empty state.
+
+Visible Flower client decisions optionally carry fixed-shape, client-reported
+task phase timings. The selected-round chart compares those bounded values and
+the selected-client panel shows the exact phases. Flower orchestration residuals
+remain separate from client phases and are explicitly described as mixed
+transport/scheduling diagnostics. Aggregate-only SecAgg+ views continue to omit
+all per-client records.
 
 The runboard keeps existing experiments visible before the on-demand creation
 form. Experiment detail uses Overview, Client evidence, and System tabs plus a
