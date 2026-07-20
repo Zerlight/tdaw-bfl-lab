@@ -44,7 +44,7 @@ Rust is the authoritative implementation of the custom algorithm. Python handles
 | `flower-visible`    | Long-lived Flower SuperLink and explicit SuperNodes | Individual client deltas and derived evidence                               | Deployment-equivalence and orchestration study   |
 | `flower-secaggplus` | Flower `SecAggPlusWorkflow` and `secaggplus_mod`    | Aggregate model update, participant counts, utility, and protocol cost only | Privacy/observability trade-off comparison       |
 
-The control API supervises one local runner or submits a run to an already-running Flower federation. It never receives the Docker Engine socket. Only the control API receives PostgreSQL credentials; training nodes receive neither database credentials nor shared artifact-write access.
+The control API supervises one local runner or submits a run to an already-running Flower federation. The authenticated Docker fleet has 10 explicitly named SuperNodes; visible-update experiments choose 2 through 10 logical clients, while SecAgg+ experiments choose 3 through 10, using the matching prefix of that long-lived fleet. It never receives the Docker Engine socket. Only the control API receives PostgreSQL credentials; training nodes receive neither database credentials nor shared artifact-write access.
 
 ## What the repository contains
 
@@ -108,7 +108,7 @@ mise run api
 mise run web
 ```
 
-Open [http://localhost:3000](http://localhost:3000). The dashboard creates experiments from committed presets, follows lifecycle state, visualizes round-level utility and robustness, drills into visible per-client evidence, and compares two compatible runs.
+Open [http://localhost:3000](http://localhost:3000). The dashboard creates experiments from committed presets, checks deployment readiness before starting Flower runs, follows lifecycle state, surfaces bounded backend failure diagnostics, visualizes round-level utility and robustness, drills into visible per-client evidence, and compares two compatible runs.
 
 For the long-lived Flower topology, start with the [deployment guide](deploy/flower/README.md). It covers local credentials, SuperNode identity mapping, visible-update runs, SecAgg+, and the optional external-process isolation profile.
 

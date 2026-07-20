@@ -2,6 +2,7 @@ import { Circle, Play, RefreshCw, Square, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 
 import { experimentStatusPresentation } from "@/components/shared/experiment-status";
+import { BackendErrorDetails } from "@/components/shared/backend-error-details";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -25,14 +26,16 @@ export function LifecycleHeader({
   onAction,
   onRefresh,
   refreshing,
+  startBlockReason,
 }: {
   action: "start" | "stop" | null;
-  actionError: string | null;
+  actionError: unknown | null;
   canStart: boolean;
   experiment: ExperimentRecord;
   onAction: (action: "start" | "stop") => void;
   onRefresh: () => void;
   refreshing: boolean;
+  startBlockReason: string;
 }) {
   const active =
     experiment.status === "queued" || experiment.status === "running";
@@ -91,8 +94,10 @@ export function LifecycleHeader({
             <RefreshCw aria-hidden="true" data-icon="inline-start" />
             Refresh
           </Button>
-          {canStart ? (
+          {experiment.status === "draft" ? (
             <Button
+              aria-describedby={!canStart ? "start-block-reason" : undefined}
+              disabled={action !== null || !canStart}
               loading={action === "start"}
               onClick={() => onAction("start")}
             >
@@ -116,7 +121,16 @@ export function LifecycleHeader({
         <Alert variant="error">
           <TriangleAlert aria-hidden="true" data-icon="inline-start" />
           <AlertTitle>Lifecycle action failed</AlertTitle>
-          <AlertDescription>{actionError}</AlertDescription>
+          <AlertDescription>
+            <BackendErrorDetails error={actionError} />
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      {experiment.status === "draft" && !canStart ? (
+        <Alert id="start-block-reason" variant="warning">
+          <TriangleAlert aria-hidden="true" data-icon="inline-start" />
+          <AlertTitle>Start is unavailable</AlertTitle>
+          <AlertDescription>{startBlockReason}</AlertDescription>
         </Alert>
       ) : null}
     </div>

@@ -226,7 +226,7 @@ def test_secaggplus_client_returns_only_full_model_and_sample_count(
     context = Context(
         run_id=1,
         node_id=41,
-        node_config={PARTITION_ID_KEY: 0, NUM_PARTITIONS_KEY: 3},
+        node_config={PARTITION_ID_KEY: 0, NUM_PARTITIONS_KEY: 10},
         state=RecordDict(),
         run_config={},
     )
@@ -316,12 +316,14 @@ def test_secaggplus_selection_matches_shared_manifest_sampling_across_registrati
     first = strategy().configure_fit(
         1,
         parameters,
-        _LegacyClientManager(identity.observed_node_id for identity in identities),  # type: ignore[arg-type]
+        _LegacyClientManager([*(identity.observed_node_id for identity in identities), 901, 902]),  # type: ignore[arg-type]
     )
     second = strategy().configure_fit(
         1,
         parameters,
-        _LegacyClientManager(identity.observed_node_id for identity in reversed(identities)),  # type: ignore[arg-type]
+        _LegacyClientManager(
+            [*(identity.observed_node_id for identity in reversed(identities)), 902, 901]
+        ),  # type: ignore[arg-type]
     )
 
     assert {client.node_id for client, _ in first} == expected_node_ids

@@ -1,6 +1,6 @@
 "use client";
 
-import { CircleCheck, Play, Save, TriangleAlert } from "lucide-react";
+import { Activity, CircleCheck, Play, Save, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import useSWRMutation from "swr/mutation";
@@ -10,6 +10,8 @@ import {
   SelectField,
 } from "@/components/experiments/quick-create-fields";
 import { QuickCreateSections } from "@/components/experiments/quick-create-sections";
+import { BackendErrorDetails } from "@/components/shared/backend-error-details";
+import { useDeploymentReadiness } from "@/components/shared/use-deployment-readiness";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
@@ -43,9 +45,11 @@ import {
   DEFAULT_EXPERIMENT_FORM_VALUES,
   formValuesForPreset,
 } from "@/lib/config-presets";
+import { deploymentStartEligibility } from "@/lib/deployment-readiness";
 import type { ExperimentFormValues } from "@/lib/types";
 
 type SubmitIntent = "draft" | "start";
+type ActionError = { error: unknown; prefix?: string };
 
 export function QuickCreateForm({
   onSettled,
@@ -65,9 +69,28 @@ export function QuickCreateForm({
   });
   const values = useWatch({ control });
   const aggregateOnly = values.mode === "flower-secaggplus";
+  const flowerMode =
+    values.mode === "flower-visible" || values.mode === "flower-secaggplus";
   const [busyIntent, setBusyIntent] = useState<SubmitIntent | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<ActionError | null>(null);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+  const {
+    data: readiness,
+    error: readinessError,
+    isLoading: readinessLoading,
+  } = useDeploymentReadiness();
+  const startEligibility = deploymentStartEligibility(
+    values.mode,
+    values.clients,
+    readiness,
+    readinessError,
+  );
+  const selectedReadiness = values.mode
+    ? readiness?.modes[values.mode]
+    : undefined;
+  const flowerClientMaximum = flowerMode
+    ? (selectedReadiness?.max_clients ?? 10)
+    : undefined;
   const { trigger: triggerCreate } = useSWRMutation(
     [experimentsUrl(), "create"],
     (_key, { arg }: { arg: ExperimentFormValues }) => createExperiment(arg),
@@ -98,15 +121,16 @@ export function QuickCreateForm({
           await triggerStart(created.id);
           setActionSuccess(`Created and started ${created.name}.`);
         } catch (caught) {
-          setActionError(
-            `${created.name} was saved as a draft, but it could not start. ${errorMessage(caught)}`,
-          );
+          setActionError({
+            error: caught,
+            prefix: `${created.name} was created, but it could not start.`,
+          });
         }
       } else {
         setActionSuccess(`Created ${created.name} as a draft.`);
       }
     } catch (caught) {
-      setActionError(errorMessage(caught));
+      setActionError({ error: caught });
     } finally {
       try {
         await onSettled();
@@ -114,8 +138,11 @@ export function QuickCreateForm({
         setActionSuccess(null);
         setActionError(
           (current) =>
-            current ??
-            `The experiment action completed, but the list refresh failed. ${errorMessage(caught)}`,
+            current ?? {
+              error: caught,
+              prefix:
+                "The experiment action completed, but the list refresh failed.",
+            },
         );
       }
       setBusyIntent(null);
@@ -144,8 +171,24 @@ export function QuickCreateForm({
           <Alert variant="error">
             <TriangleAlert aria-hidden="true" />
             <AlertTitle>Experiment action failed</AlertTitle>
-            <AlertDescription>{actionError}</AlertDescription>
+            <AlertDescription>
+              <BackendErrorDetails
+                error={actionError.error}
+                prefix={actionError.prefix}
+              />
+            </AlertDescription>
           </Alert>
+        ) : null}
+
+        {flowerMode || !startEligibility.allowed ? (
+          <DeploymentReadinessNotice
+            allowed={startEligibility.allowed}
+            loading={readinessLoading}
+            message={startEligibility.message}
+            onlineNodes={readiness?.flower.online_node_count}
+            provisionedNodes={readiness?.flower.provisioned_node_count}
+            runnableCapacity={selectedReadiness?.runnable_client_capacity}
+          />
         ) : null}
         {actionSuccess ? (
           <Alert variant="success">
@@ -240,6 +283,7 @@ export function QuickCreateForm({
           control={control}
           errors={errors}
           maliciousFraction={values.maliciousFraction}
+          maxClients={flowerClientMaximum}
           partition={values.partition}
           register={register}
           rho={values.rho}
@@ -267,7 +311,12 @@ export function QuickCreateForm({
             Create draft
           </Button>
           <Button
-            disabled={busyIntent !== null}
+            aria-describedby={
+              flowerMode || !startEligibility.allowed
+                ? "deployment-readiness-message"
+                : undefined
+            }
+            disabled={busyIntent !== null || !startEligibility.allowed}
             loading={busyIntent === "start"}
             onClick={runSubmit("start")}
             type="button"
@@ -281,8 +330,44 @@ export function QuickCreateForm({
   );
 }
 
-function errorMessage(caught: unknown) {
-  return caught instanceof Error
-    ? caught.message
-    : "The control API returned an unknown error.";
+function DeploymentReadinessNotice({
+  allowed,
+  loading,
+  message,
+  onlineNodes,
+  provisionedNodes,
+  runnableCapacity,
+}: {
+  allowed: boolean;
+  loading: boolean;
+  message: string;
+  onlineNodes: number | null | undefined;
+  provisionedNodes: number | null | undefined;
+  runnableCapacity: number | null | undefined;
+}) {
+  return (
+    <Alert variant={allowed ? "info" : "warning"}>
+      {allowed || loading ? (
+        <Activity aria-hidden="true" />
+      ) : (
+        <TriangleAlert aria-hidden="true" />
+      )}
+      <AlertTitle>
+        {loading
+          ? "Checking deployment readiness"
+          : allowed
+            ? "Selected runtime is runnable"
+            : "Start is unavailable"}
+      </AlertTitle>
+      <AlertDescription id="deployment-readiness-message">
+        <p>{message}</p>
+        {provisionedNodes !== undefined || onlineNodes !== undefined ? (
+          <p className="font-mono text-xs">
+            Flower fleet: {onlineNodes ?? "—"}/{provisionedNodes ?? "—"} online
+            · runnable client capacity {runnableCapacity ?? "—"}
+          </p>
+        ) : null}
+      </AlertDescription>
+    </Alert>
+  );
 }

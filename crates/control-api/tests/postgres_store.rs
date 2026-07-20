@@ -74,6 +74,7 @@ async fn lifecycle_survives_store_restart_and_rejects_stale_revisions(
             TerminalOutcome::Failed {
                 code: "stale-supervisor".to_owned(),
                 message: "must not overwrite newer state".to_owned(),
+                diagnostic: None,
             },
             None,
         )

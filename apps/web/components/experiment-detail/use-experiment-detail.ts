@@ -28,7 +28,6 @@ import type {
 } from "@/lib/types";
 import { experimentExecutionMode } from "@/lib/types";
 import { selectPreferredClient } from "./client-evidence";
-import { errorMessage } from "./formatters";
 
 const swrRetryOptions = {
   errorRetryCount: 3,
@@ -42,7 +41,7 @@ export function useExperimentDetail(experimentId: string) {
   const [selectedRound, setSelectedRound] = useState<number | null>(null);
   const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
   const [action, setAction] = useState<"start" | "stop" | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<unknown | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const { trigger: triggerLifecycle } = useSWRMutation(
     [experimentUrl(experimentId), "lifecycle"],
@@ -193,7 +192,9 @@ export function useExperimentDetail(experimentId: string) {
     ) {
       void revalidateAll().catch((caught) => {
         setActionError(
-          `The run ended, but its final data refresh failed: ${errorMessage(caught)}`,
+          new Error("The run ended, but its final data refresh failed", {
+            cause: caught,
+          }),
         );
       });
     }
@@ -205,7 +206,7 @@ export function useExperimentDetail(experimentId: string) {
     try {
       await revalidateAll();
     } catch (caught) {
-      setActionError(errorMessage(caught));
+      setActionError(caught);
     } finally {
       setRefreshing(false);
     }
@@ -220,7 +221,7 @@ export function useExperimentDetail(experimentId: string) {
       await mutateExperiment(updated, { revalidate: false });
     } catch (caught) {
       mutationFailed = true;
-      setActionError(errorMessage(caught));
+      setActionError(caught);
     }
 
     try {
@@ -228,7 +229,9 @@ export function useExperimentDetail(experimentId: string) {
     } catch (caught) {
       if (!mutationFailed) {
         setActionError(
-          `The action completed, but refresh failed: ${errorMessage(caught)}`,
+          new Error("The action completed, but refresh failed", {
+            cause: caught,
+          }),
         );
       }
     } finally {

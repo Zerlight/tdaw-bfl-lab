@@ -111,9 +111,18 @@ def _strategy(
 
 
 def _configure(
-    strategy: VisibleUpdateStrategy, base: np.ndarray, *, server_round: int = 1
+    strategy: VisibleUpdateStrategy,
+    base: np.ndarray,
+    *,
+    server_round: int = 1,
+    extra_node_ids: Iterable[int] = (),
 ) -> list[Message]:
-    grid = FakeGrid(identity.observed_node_id for identity in reversed(NODE_IDENTITIES))
+    grid = FakeGrid(
+        [
+            *(identity.observed_node_id for identity in reversed(NODE_IDENTITIES)),
+            *extra_node_ids,
+        ]
+    )
     return list(
         strategy.configure_train(
             server_round,
@@ -215,6 +224,20 @@ def test_subset_selection_matches_local_reference() -> None:
         config.run.seed,
         4,
     )
+
+
+def test_inactive_fleet_nodes_are_not_selected_for_the_run() -> None:
+    strategy = _strategy(_config())
+
+    requests = _configure(
+        strategy,
+        np.zeros(2),
+        extra_node_ids=(401, 402, 403, 404, 405, 406, 407),
+    )
+
+    assert {request.metadata.dst_node_id for request in requests} == {
+        identity.observed_node_id for identity in NODE_IDENTITIES
+    }
 
 
 def test_unknown_and_duplicate_reply_identities_are_rejected() -> None:

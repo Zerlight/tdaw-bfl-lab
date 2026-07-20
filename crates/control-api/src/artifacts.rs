@@ -8,13 +8,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::fmt;
 use std::fs::{self, File};
-use std::io::{self, BufRead, BufReader, Read};
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use jsonschema::Validator;
 use serde::Deserialize;
 use serde_json::Value;
+
+use crate::store::MAX_FAILURE_DIAGNOSTIC_CHARS;
 
 mod types;
 
@@ -32,6 +34,7 @@ const EVENT_SCHEMA_VERSION: &str = "2.0.0";
 const SAMPLE_SCHEMA_VERSION: &str = "1.0.0";
 const MAX_JSON_ARTIFACT_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_EVENT_LINE_BYTES: usize = 1024 * 1024;
+const MAX_FAILURE_LOG_TAIL_BYTES: u64 = 16 * 1024;
 const MAX_SAMPLES_PER_CLIENT: usize = 3;
 const MAX_SAMPLE_DIMENSION: u16 = 28;
 const EVENT_SCHEMA: &str = include_str!(concat!(
@@ -280,6 +283,61 @@ impl RunArtifacts {
         Ok(artifacts)
     }
 
+    /// Extracts a bounded failure excerpt from approved per-run artifacts.
+    pub(crate) fn failure_diagnostic(&self) -> Result<Option<String>, ArtifactError> {
+        let summary_error = match self.read_bounded_json::<Value>("summary.json") {
+            Ok(summary) => {
+                let fields = ["error_type", "error_message", "traceback"]
+                    .into_iter()
+                    .filter_map(|field| summary.get(field).and_then(Value::as_str))
+                    .collect::<Vec<_>>();
+                if let Some(diagnostic) = bounded_diagnostic(&fields.join("\n")) {
+                    return Ok(Some(diagnostic));
+                }
+                None
+            }
+            Err(error) if error.kind() == ArtifactErrorKind::NotFound => None,
+            Err(error) => Some(error),
+        };
+
+        match self.read_log_tail(STDERR_ARTIFACT) {
+            Ok(text) => Ok(bounded_tail_diagnostic(&text)),
+            Err(error) if error.kind() == ArtifactErrorKind::NotFound => match summary_error {
+                Some(error) => Err(error),
+                None => Ok(None),
+            },
+            Err(error) => Err(error),
+        }
+    }
+
+    fn read_log_tail(&self, artifact: &'static str) -> Result<String, ArtifactError> {
+        let mut file = self.open_file(artifact)?;
+        let length = file
+            .metadata()
+            .map_err(|source| ArtifactError::Io {
+                artifact,
+                line: None,
+                source,
+            })?
+            .len();
+        let start = length.saturating_sub(MAX_FAILURE_LOG_TAIL_BYTES);
+        file.seek(SeekFrom::Start(start))
+            .map_err(|source| ArtifactError::Io {
+                artifact,
+                line: None,
+                source,
+            })?;
+        let mut bytes = Vec::with_capacity((length - start) as usize);
+        file.take(MAX_FAILURE_LOG_TAIL_BYTES)
+            .read_to_end(&mut bytes)
+            .map_err(|source| ArtifactError::Io {
+                artifact,
+                line: None,
+                source,
+            })?;
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
+    }
+
     fn for_each_event(
         &self,
         mut visit: impl FnMut(usize, EventEnvelope) -> Result<(), ArtifactError>,
@@ -417,6 +475,51 @@ impl RunArtifacts {
         }
         File::open(path).map_err(|source| map_open_error(artifact, source))
     }
+}
+
+const STDERR_ARTIFACT: &str = "stderr.log";
+
+pub(crate) fn bounded_diagnostic(value: &str) -> Option<String> {
+    let sanitized = sanitize_diagnostic(value);
+    let sanitized = sanitized.trim();
+    if sanitized.is_empty() {
+        return None;
+    }
+    let mut diagnostic = sanitized
+        .chars()
+        .take(MAX_FAILURE_DIAGNOSTIC_CHARS)
+        .collect::<String>();
+    if sanitized.chars().count() > MAX_FAILURE_DIAGNOSTIC_CHARS {
+        diagnostic.pop();
+        diagnostic.push('…');
+    }
+    Some(diagnostic)
+}
+
+fn bounded_tail_diagnostic(value: &str) -> Option<String> {
+    let sanitized = sanitize_diagnostic(value);
+    let sanitized = sanitized.trim();
+    if sanitized.is_empty() {
+        return None;
+    }
+    let character_count = sanitized.chars().count();
+    if character_count <= MAX_FAILURE_DIAGNOSTIC_CHARS {
+        return Some(sanitized.to_owned());
+    }
+    let mut diagnostic = String::from('…');
+    diagnostic.extend(
+        sanitized
+            .chars()
+            .skip(character_count - (MAX_FAILURE_DIAGNOSTIC_CHARS - 1)),
+    );
+    Some(diagnostic)
+}
+
+fn sanitize_diagnostic(value: &str) -> String {
+    value
+        .chars()
+        .filter(|character| !character.is_control() || matches!(character, '\n' | '\r' | '\t'))
+        .collect()
 }
 
 /// A stable category for mapping artifact failures to HTTP responses.

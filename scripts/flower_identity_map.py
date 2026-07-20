@@ -211,10 +211,10 @@ def _validate_topology(
             f"for {topology_manifest}"
         )
     if topology.get("num_partitions") != NODE_COUNT:
-        raise ProvisioningError("topology must declare five partitions")
+        raise ProvisioningError(f"topology must declare {NODE_COUNT} partitions")
     raw_nodes = topology.get("nodes")
     if not isinstance(raw_nodes, list) or len(raw_nodes) != NODE_COUNT:
-        raise ProvisioningError("topology must contain five nodes")
+        raise ProvisioningError(f"topology must contain {NODE_COUNT} nodes")
 
     nodes: list[tuple[str, int, str]] = []
     for index, raw_node in enumerate(raw_nodes):

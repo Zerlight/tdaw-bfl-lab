@@ -66,7 +66,7 @@ def test_manifest_registration_binds_transport_nodes_to_all_partitions(
     )
 
     registration = load_run_registration({PROJECT_RUN_ID_KEY: RUN_ID})
-    resolver = registration.resolver_for_nodes([9001, 9002])
+    resolver = registration.resolver_for_nodes([9001, 9002, 9003])
 
     assert registration.artifact_path == tmp_path / "artifacts" / RUN_ID
     assert registration.enforce_node_config is True
@@ -92,7 +92,7 @@ def test_simulation_assignment_is_server_owned_and_deterministic(
     assert resolver.resolve(300).client_id == "client-01"
 
 
-def test_manifest_registration_rejects_online_node_set_drift(
+def test_manifest_registration_ignores_inactive_nodes_but_requires_the_active_prefix(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _write_registration(
@@ -106,7 +106,7 @@ def test_manifest_registration_rejects_online_node_set_drift(
     )
     registration = load_run_registration({PROJECT_RUN_ID_KEY: RUN_ID})
 
-    with pytest.raises(ValueError, match=r"missing=\[9002\], unknown=\[9999\]"):
+    with pytest.raises(ValueError, match=r"missing=\[9002\]"):
         registration.resolver_for_nodes([9001, 9999])
 
 

@@ -176,6 +176,28 @@
       "if": {
         "properties": {
           "execution": {
+            "properties": {
+              "mode": { "enum": ["flower-visible", "flower-secaggplus"] }
+            },
+            "required": ["mode"]
+          }
+        },
+        "required": ["execution"]
+      },
+      "then": {
+        "properties": {
+          "data": {
+            "properties": {
+              "num_clients": { "type": "integer", "maximum": 10 }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "execution": {
             "properties": { "mode": { "const": "flower-secaggplus" } },
             "required": ["mode"]
           }

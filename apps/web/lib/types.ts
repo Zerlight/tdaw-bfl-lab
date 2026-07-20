@@ -80,6 +80,54 @@ export const healthSchema = z
 
 export type Health = z.infer<typeof healthSchema>;
 
+export const deploymentModeReadinessSchema = z
+  .object({
+    ready: z.boolean(),
+    min_clients: z.number().int().min(2),
+    max_clients: z.number().int().min(2).nullable(),
+    runnable_client_capacity: z.number().int().nonnegative().nullable(),
+    message: z.string().min(1),
+  })
+  .strict();
+
+export type DeploymentModeReadiness = z.infer<
+  typeof deploymentModeReadinessSchema
+>;
+
+export const deploymentReadinessSchema = z
+  .object({
+    checked_at_utc: z.iso.datetime({ offset: true }),
+    status: z.enum(["ready", "degraded"]),
+    modes: z
+      .object({
+        "local-research": deploymentModeReadinessSchema,
+        "flower-visible": deploymentModeReadinessSchema,
+        "flower-secaggplus": deploymentModeReadinessSchema,
+      })
+      .strict(),
+    flower: z
+      .object({
+        isolation_mode: z.enum(["subprocess", "process"]),
+        provisioned_node_count: z.number().int().nonnegative().nullable(),
+        online_node_count: z.number().int().nonnegative().nullable(),
+        runnable_client_capacity: z.number().int().nonnegative().nullable(),
+        issues: z
+          .array(
+            z
+              .object({
+                code: z.string().regex(/^[a-z][a-z0-9_]*$/),
+                message: z.string().min(1),
+              })
+              .strict(),
+          )
+          .max(16),
+      })
+      .strict(),
+  })
+  .strict();
+
+export type DeploymentReadiness = z.infer<typeof deploymentReadinessSchema>;
+
 export const controlRelativePathSchema = z
   .string()
   .min(1)
@@ -232,6 +280,17 @@ export const experimentConfigSchema = z
   })
   .strict()
   .superRefine((config, context) => {
+    if (
+      config.execution.mode !== "local-research" &&
+      config.data.num_clients > 10
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "Flower modes support at most 10 logical clients",
+        path: ["data", "num_clients"],
+      });
+    }
+
     const secure = config.secaggplus;
     if (config.execution.mode !== "flower-secaggplus") {
       if (secure !== undefined) {
@@ -329,18 +388,81 @@ export type CreateExperimentRequest = z.infer<
 >;
 export type CreateExperiment = CreateExperimentRequest;
 
+export const experimentFailureSchema = z
+  .object({
+    code: z.string().min(1),
+    message: z.string().min(1),
+    diagnostic: z
+      .string()
+      .min(1)
+      .refine((value) => Array.from(value).length <= 4_096, {
+        message: "Diagnostic must contain at most 4096 Unicode characters",
+      })
+      .nullable(),
+  })
+  .strict();
+
+export type ExperimentFailure = z.infer<typeof experimentFailureSchema>;
+
 export const experimentRecordSchema = z
   .object({
     id: z.string().uuid().regex(canonicalUuidPattern),
     name: z.string(),
     status: experimentStatusSchema,
     config: z.record(z.string(), z.unknown()),
+    failure: experimentFailureSchema.nullable(),
     created_at_utc: z.iso.datetime({ offset: true }),
     updated_at_utc: z.iso.datetime({ offset: true }),
   })
-  .strict();
+  .strict()
+  .superRefine((experiment, context) => {
+    if (experiment.status === "failed" && experiment.failure === null) {
+      context.addIssue({
+        code: "custom",
+        message: "failed experiments must include failure diagnostics",
+        path: ["failure"],
+      });
+    } else if (experiment.status !== "failed" && experiment.failure !== null) {
+      context.addIssue({
+        code: "custom",
+        message: "only failed experiments may include failure diagnostics",
+        path: ["failure"],
+      });
+    }
+  });
 
 export type ExperimentRecord = z.infer<typeof experimentRecordSchema>;
+
+const experimentSummaryFailureSchema = experimentFailureSchema.extend({
+  diagnostic: z.null(),
+});
+
+export const experimentSummarySchema = z
+  .object({
+    id: z.string().uuid().regex(canonicalUuidPattern),
+    name: z.string(),
+    status: experimentStatusSchema,
+    config: z.record(z.string(), z.unknown()),
+    failure: experimentSummaryFailureSchema.nullable(),
+    created_at_utc: z.iso.datetime({ offset: true }),
+    updated_at_utc: z.iso.datetime({ offset: true }),
+  })
+  .strict()
+  .superRefine((experiment, context) => {
+    if (experiment.status === "failed" && experiment.failure === null) {
+      context.addIssue({
+        code: "custom",
+        message: "failed experiment summaries must include failure details",
+        path: ["failure"],
+      });
+    } else if (experiment.status !== "failed" && experiment.failure !== null) {
+      context.addIssue({
+        code: "custom",
+        message: "only failed experiment summaries may include failure details",
+        path: ["failure"],
+      });
+    }
+  });
 
 export function currentExperimentConfig(
   experiment: ExperimentRecord,
@@ -738,6 +860,14 @@ export const experimentFormValuesSchema = z
   })
   .strict()
   .superRefine((values, context) => {
+    if (values.mode !== "local-research" && values.clients > 10) {
+      context.addIssue({
+        code: "custom",
+        message: "Flower modes support at most 10 logical clients",
+        path: ["clients"],
+      });
+    }
+
     if (values.mode === "flower-secaggplus") {
       const selectedClients = Math.max(
         2,

@@ -12,6 +12,8 @@ import { useState } from "react";
 import useSWRMutation from "swr/mutation";
 
 import { ExperimentRow } from "@/components/experiments/experiment-row";
+import { BackendErrorDetails } from "@/components/shared/backend-error-details";
+import { useDeploymentReadiness } from "@/components/shared/use-deployment-readiness";
 import {
   Alert,
   AlertAction,
@@ -49,15 +51,16 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import {
-  canStartExperiment,
-  experimentsUrl,
-  startExperiment,
-  stopExperiment,
-} from "@/lib/api";
+import { experimentsUrl, startExperiment, stopExperiment } from "@/lib/api";
+import { experimentStartEligibility } from "@/lib/deployment-readiness";
 import { experimentExecutionMode, type ExperimentRecord } from "@/lib/types";
 
 type Revalidate = () => Promise<unknown>;
+type LifecycleError = {
+  error: unknown;
+  experimentName: string;
+  prefix?: string;
+};
 
 export function ExperimentList({
   error,
@@ -75,7 +78,11 @@ export function ExperimentList({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [filter, setFilter] = useState("");
   const [pendingAction, setPendingAction] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<LifecycleError | null>(null);
+  const hasDrafts =
+    experiments?.some(({ status }) => status === "draft") ?? false;
+  const { data: readiness, error: readinessError } =
+    useDeploymentReadiness(hasDrafts);
   const { trigger: triggerLifecycle } = useSWRMutation(
     [experimentsUrl(), "lifecycle"],
     (_key, { arg }: { arg: { action: "start" | "stop"; id: string } }) =>
@@ -105,23 +112,19 @@ export function ExperimentList({
     try {
       await triggerLifecycle({ action, id: experiment.id });
     } catch (caught) {
-      const message =
-        caught instanceof Error
-          ? caught.message
-          : "The control API returned an unknown error.";
-      setActionError(`${experiment.name}: ${message}`);
+      setActionError({ error: caught, experimentName: experiment.name });
     } finally {
       try {
         await onRevalidate();
       } catch (caught) {
-        const message =
-          caught instanceof Error
-            ? caught.message
-            : "The control API returned an unknown error.";
         setActionError(
           (current) =>
-            current ??
-            `${experiment.name}: the lifecycle action completed, but the list refresh failed. ${message}`,
+            current ?? {
+              error: caught,
+              experimentName: experiment.name,
+              prefix:
+                "The lifecycle action completed, but the list refresh failed.",
+            },
         );
       }
       setPendingAction(null);
@@ -178,7 +181,12 @@ export function ExperimentList({
           <Alert className="m-4 w-auto" variant="error">
             <TriangleAlert aria-hidden="true" />
             <AlertTitle>Lifecycle action failed</AlertTitle>
-            <AlertDescription>{actionError}</AlertDescription>
+            <AlertDescription>
+              <BackendErrorDetails
+                error={actionError.error}
+                prefix={`${actionError.experimentName}: ${actionError.prefix ?? ""}`.trim()}
+              />
+            </AlertDescription>
           </Alert>
         ) : null}
 
@@ -256,10 +264,15 @@ export function ExperimentList({
                     const isSelected = selectedIds.includes(experiment.id);
                     const selectionLimitReached =
                       selectedIds.length >= 2 && !isSelected;
+                    const startEligibility = experimentStartEligibility(
+                      experiment,
+                      readiness,
+                      readinessError,
+                    );
 
                     return (
                       <ExperimentRow
-                        canStart={canStartExperiment(experiment)}
+                        canStart={startEligibility.allowed}
                         experiment={experiment}
                         isSelected={isSelected}
                         key={experiment.id}
@@ -267,6 +280,7 @@ export function ExperimentList({
                         onToggleCompare={toggleCompare}
                         pendingAction={pendingAction}
                         selectionDisabled={selectionLimitReached}
+                        startBlockReason={startEligibility.message}
                       />
                     );
                   })}

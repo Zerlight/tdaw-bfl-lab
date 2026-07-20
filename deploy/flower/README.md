@@ -1,6 +1,6 @@
 # Flower deployment
 
-This directory defines the five-client workshop federation. It is long-lived infrastructure: one SuperLink and five explicit SuperNodes stay up across rounds and runs. The default profile uses explicit `subprocess` isolation, so those services auto-start colocated SuperExecs for run-scoped `ServerApp` and `ClientApp` processes.
+This directory defines a 10-node workshop federation. It is long-lived infrastructure: one SuperLink and 10 explicit authenticated SuperNodes stay up across rounds and runs. Visible-update experiments select a contiguous prefix of two to 10 logical clients, while SecAgg+ experiments select three to 10; the default profile uses explicit `subprocess` isolation, so the services auto-start colocated SuperExecs for run-scoped `ServerApp` and `ClientApp` processes.
 
 The same long-lived federation runs either `flower-visible` or the separate aggregate-only `flower-secaggplus` mode selected by each registered experiment. `compose.process.yaml` is an optional authenticated condition that externalizes one server-side SuperExec and one client-side SuperExec per SuperNode. It must be measured and reported separately; it does not replace the default subprocess condition.
 
@@ -33,7 +33,7 @@ Round timing separates the four protocol stages and the centralized test. The ma
 
 ## Topology and trust boundary
 
-`topology.json` is the checked-in default logical topology: partitions `0..4` map to `client-00..client-04` and the five named Compose services. `topology.process.json` preserves those identities and also records the one-to-one external SuperExec services. The matching `--node-config` values are explicit in Compose; anonymous scaling is not used.
+`topology.json` is the checked-in deployment topology: partitions `0..9` map to `client-00..client-09` and the 10 named Compose services. `topology.process.json` preserves those identities and also records the one-to-one external SuperExec services. Every physical node declares `num-partitions=10`. A run with `data.num_clients = N` activates only `client-00` through `client-(N-1)`; `training.client_fraction` samples within that prefix. Anonymous scaling is not used, and changing run size never creates, destroys, or re-identifies a container.
 
 Flower 1.32.1 does not expose a SuperNode's `node-config` through the server-side node listing. Therefore, a server cannot securely infer that an observed Flower node ID owns a partition. The accepted mapping is provisioned out of band:
 
@@ -154,7 +154,9 @@ The helper requires `openssl` and `ssh-keygen`, stages all output before publish
 
 Credential rotation is a coordinated identity reset, not an overwrite operation. The CLI refuses `--force` unless `--confirm-identity-state-reset` is also present and the old registration JSON and both transport maps have already been archived and removed. Before confirming, stop the federation and remove its `tdaw-flower-visible_superlink-state` volume so the new public keys cannot be confused with old registered node IDs. The script never deletes that persistent state automatically.
 
-It creates one local CA, a SuperLink certificate covering `DNS:superlink` and `IP:127.0.0.1`, five unique OpenSSH P-384 authentication keypairs, one CA-signed AppIO certificate for each `supernode-00` through `supernode-04` DNS name, and six unique 32-byte raw SuperExec HMAC secrets. The latter AppIO/HMAC files are consumed only by the optional external `process` profile. All generated credentials remain under the ignored `deploy/flower/secrets/` path; the CLI config remains under ignored `.data/flower/flwr-home/config.toml` and defines `tdaw-local` with an absolute CA path.
+It creates one local CA, a SuperLink certificate covering `DNS:superlink` and `IP:127.0.0.1`, 10 unique OpenSSH P-384 authentication keypairs, one CA-signed AppIO certificate for each `supernode-00` through `supernode-09` DNS name, and 11 unique 32-byte raw SuperExec HMAC secrets. The latter AppIO/HMAC files are consumed only by the optional external `process` profile. All generated credentials remain under the ignored `deploy/flower/secrets/` path; the CLI config remains under ignored `.data/flower/flwr-home/config.toml` and defines `tdaw-local` with an absolute CA path.
+
+An existing five-node local deployment cannot be expanded by inventing identities for the missing nodes. Archive and remove its registration responses and transport maps, stop the federation, remove the `tdaw-flower-visible_superlink-state` volume, then run `python scripts/provision_flower.py prepare --force --confirm-identity-state-reset` and register all 10 keys. This is a one-time coordinated identity migration; the normal per-experiment node-count control never rotates identities.
 
 Flower containers run as UID `49999`, so mounted files must be readable by that user. On Linux, grant access with the host's normal ownership or ACL policy rather than weakening or committing the credentials.
 
@@ -185,6 +187,11 @@ uv run --project apps/federation --locked flwr supernode register deploy/flower/
 uv run --project apps/federation --locked flwr supernode register deploy/flower/secrets/supernode-02.pub tdaw-local --format json > .data/flower/registrations/client-02.json
 uv run --project apps/federation --locked flwr supernode register deploy/flower/secrets/supernode-03.pub tdaw-local --format json > .data/flower/registrations/client-03.json
 uv run --project apps/federation --locked flwr supernode register deploy/flower/secrets/supernode-04.pub tdaw-local --format json > .data/flower/registrations/client-04.json
+uv run --project apps/federation --locked flwr supernode register deploy/flower/secrets/supernode-05.pub tdaw-local --format json > .data/flower/registrations/client-05.json
+uv run --project apps/federation --locked flwr supernode register deploy/flower/secrets/supernode-06.pub tdaw-local --format json > .data/flower/registrations/client-06.json
+uv run --project apps/federation --locked flwr supernode register deploy/flower/secrets/supernode-07.pub tdaw-local --format json > .data/flower/registrations/client-07.json
+uv run --project apps/federation --locked flwr supernode register deploy/flower/secrets/supernode-08.pub tdaw-local --format json > .data/flower/registrations/client-08.json
+uv run --project apps/federation --locked flwr supernode register deploy/flower/secrets/supernode-09.pub tdaw-local --format json > .data/flower/registrations/client-09.json
 
 mise run flower-materialize-map
 ```
@@ -195,7 +202,7 @@ The committed readiness validator recomputes those hashes and joins the registra
 
 Do not delete the `superlink-state` volume after registration. Re-registering keys against a fresh state database produces a different deployment identity map and requires a new materialized map.
 
-### 4. Start the five authenticated SuperNodes
+### 4. Start the 10 authenticated SuperNodes
 
 ```bash
 docker compose \
@@ -293,7 +300,7 @@ uv run --project apps/federation --locked python -m \
   --compose .data/flower/compose.process.resolved.json
 ```
 
-The canonical process policy has 12 services: SuperLink, five SuperNodes, one server SuperExec, and five client SuperExecs. Readiness rejects plaintext or cross-wired AppIO, missing HMAC bindings, unpinned SuperExec images, application mounts on SuperLink/SuperNodes, server mounts on client roles, PostgreSQL credentials, and Docker Engine access. Record process-mode image digests, resource limits, one-time startup/readiness time, and SuperExec app-launch time separately from the default subprocess condition.
+The canonical process policy has 22 services: SuperLink, 10 SuperNodes, one server SuperExec, and 10 client SuperExecs. Readiness rejects plaintext or cross-wired AppIO, missing HMAC bindings, unpinned SuperExec images, application mounts on SuperLink/SuperNodes, server mounts on client roles, PostgreSQL credentials, and Docker Engine access. Record process-mode image digests, resource limits, one-time startup/readiness time, and SuperExec app-launch time separately from the default subprocess condition.
 
 After the process readiness command succeeds, capture its separately measured deployment condition:
 

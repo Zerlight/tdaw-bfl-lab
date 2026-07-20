@@ -19,10 +19,10 @@
     "readiness": 2500.0,
     "service_startup": 15000.0
   },
-  "node_count": 5,
+  "node_count": 10,
   "resolved_policy_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
   "schema_version": "1.0.0",
-  "service_count": 6,
+  "service_count": 11,
   "services": [
     {
       "cpu_limit": {
@@ -113,6 +113,81 @@
       "platform": "linux/amd64",
       "role": "supernode",
       "service": "supernode-04"
+    },
+    {
+      "cpu_limit": {
+        "policy": "unbounded_host_default",
+        "value": null
+      },
+      "image_id": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "image_reference": "tdaw/flower-supernode:1.32.1",
+      "memory_limit": {
+        "policy": "unbounded_host_default",
+        "value": null
+      },
+      "platform": "linux/amd64",
+      "role": "supernode",
+      "service": "supernode-05"
+    },
+    {
+      "cpu_limit": {
+        "policy": "unbounded_host_default",
+        "value": null
+      },
+      "image_id": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "image_reference": "tdaw/flower-supernode:1.32.1",
+      "memory_limit": {
+        "policy": "unbounded_host_default",
+        "value": null
+      },
+      "platform": "linux/amd64",
+      "role": "supernode",
+      "service": "supernode-06"
+    },
+    {
+      "cpu_limit": {
+        "policy": "unbounded_host_default",
+        "value": null
+      },
+      "image_id": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "image_reference": "tdaw/flower-supernode:1.32.1",
+      "memory_limit": {
+        "policy": "unbounded_host_default",
+        "value": null
+      },
+      "platform": "linux/amd64",
+      "role": "supernode",
+      "service": "supernode-07"
+    },
+    {
+      "cpu_limit": {
+        "policy": "unbounded_host_default",
+        "value": null
+      },
+      "image_id": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "image_reference": "tdaw/flower-supernode:1.32.1",
+      "memory_limit": {
+        "policy": "unbounded_host_default",
+        "value": null
+      },
+      "platform": "linux/amd64",
+      "role": "supernode",
+      "service": "supernode-08"
+    },
+    {
+      "cpu_limit": {
+        "policy": "unbounded_host_default",
+        "value": null
+      },
+      "image_id": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "image_reference": "tdaw/flower-supernode:1.32.1",
+      "memory_limit": {
+        "policy": "unbounded_host_default",
+        "value": null
+      },
+      "platform": "linux/amd64",
+      "role": "supernode",
+      "service": "supernode-09"
     }
   ],
   "topology": {

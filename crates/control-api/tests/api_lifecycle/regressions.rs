@@ -81,6 +81,12 @@ async fn pre_spawn_start_failure_retries_its_terminal_write(
         start_error["error"]["code"],
         "artifact_directory_unavailable"
     );
+    assert!(
+        start_error["error"]["details"]["backend_log"]
+            .as_str()
+            .is_some_and(|diagnostic| !diagnostic.is_empty())
+    );
+    assert_openapi_schema("ErrorEnvelope", &start_error);
     wait_for_lifecycle_failures(&pool, 2).await?;
     allow_lifecycle_writes(&pool, id).await?;
 
@@ -104,6 +110,22 @@ async fn pre_spawn_start_failure_retries_its_terminal_write(
     })
     .await?;
     reconciler.abort();
+    let (get_status, failed) = call(
+        &router,
+        Method::GET,
+        &format!("/api/v1/experiments/{id}"),
+        None,
+    )
+    .await?;
+    assert_eq!(get_status, StatusCode::OK, "{failed}");
+    assert_eq!(failed["status"], "failed");
+    assert_eq!(failed["failure"]["code"], "artifact_directory_unavailable");
+    assert!(
+        failed["failure"]["diagnostic"]
+            .as_str()
+            .is_some_and(|diagnostic| !diagnostic.is_empty())
+    );
+    assert_openapi_schema("Experiment", &failed);
     Ok(())
 }
 

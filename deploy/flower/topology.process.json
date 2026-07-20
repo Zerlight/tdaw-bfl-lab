@@ -4,7 +4,7 @@
   "flower_version": "1.32.1",
   "isolation": "process",
   "server_superexec_service": "superexec-serverapp",
-  "num_partitions": 5,
+  "num_partitions": 10,
   "nodes": [
     {
       "logical_client_id": "client-00",
@@ -35,6 +35,36 @@
       "partition_id": 4,
       "compose_service": "supernode-04",
       "superexec_service": "superexec-clientapp-04"
+    },
+    {
+      "logical_client_id": "client-05",
+      "partition_id": 5,
+      "compose_service": "supernode-05",
+      "superexec_service": "superexec-clientapp-05"
+    },
+    {
+      "logical_client_id": "client-06",
+      "partition_id": 6,
+      "compose_service": "supernode-06",
+      "superexec_service": "superexec-clientapp-06"
+    },
+    {
+      "logical_client_id": "client-07",
+      "partition_id": 7,
+      "compose_service": "supernode-07",
+      "superexec_service": "superexec-clientapp-07"
+    },
+    {
+      "logical_client_id": "client-08",
+      "partition_id": 8,
+      "compose_service": "supernode-08",
+      "superexec_service": "superexec-clientapp-08"
+    },
+    {
+      "logical_client_id": "client-09",
+      "partition_id": 9,
+      "compose_service": "supernode-09",
+      "superexec_service": "superexec-clientapp-09"
     }
   ]
 }

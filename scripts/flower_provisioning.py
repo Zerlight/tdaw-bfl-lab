@@ -17,7 +17,7 @@ SCHEMA_VERSION = "1.0.0"
 FLOWER_VERSION = "1.32.1"
 TOPOLOGY_MANIFEST = "deploy/flower/topology.json"
 PROCESS_TOPOLOGY_MANIFEST = "deploy/flower/topology.process.json"
-NODE_COUNT = 5
+NODE_COUNT = 10
 
 NODE_NAMES = tuple(f"supernode-{index:02d}" for index in range(NODE_COUNT))
 SUPEREXEC_SECRET_NAMES = ("server-superexec-auth",) + tuple(

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import cast
 
-NUM_PARTITIONS = 5
+NUM_PARTITIONS = 10
 SUPERLINK_IMAGE = "tdaw/flower-superlink:1.32.1"
 SUPERNODE_IMAGE = "tdaw/flower-supernode:1.32.1"
 SERVER_SUPEREXEC_SERVICE = "superexec-serverapp"

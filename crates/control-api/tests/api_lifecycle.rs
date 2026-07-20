@@ -30,6 +30,8 @@ mod support;
 
 use self::support::*;
 
+const TEST_FLEET_CAPACITY: usize = 10;
+
 struct Harness {
     _temp: TempDir,
     control: ControlPlane,
@@ -107,33 +109,22 @@ impl Harness {
         let registry = temp.path().join("registry");
         std::fs::create_dir_all(&registry)?;
         let transport_map = temp.path().join("transport-node-map.json");
+        let transport_nodes = (0..TEST_FLEET_CAPACITY)
+            .map(|partition_id| {
+                json!({
+                    "client_id": format!("client-{partition_id:02}"),
+                    "partition_id": partition_id,
+                    "compose_service": format!("supernode-{partition_id:02}"),
+                    "observed_node_id": (9001 + partition_id).to_string(),
+                    "auth_public_key_sha256": format!("{partition_id:064x}")
+                })
+            })
+            .collect::<Vec<_>>();
         let transport_map_bytes = serde_json::to_vec(&json!({
             "schema_version": "1.0.0",
             "topology_manifest": "deploy/flower/topology.json",
             "flower_version": "1.32.1",
-            "nodes": [
-                {
-                    "client_id": "client-00",
-                    "partition_id": 0,
-                    "compose_service": "supernode-00",
-                    "observed_node_id": "9001",
-                    "auth_public_key_sha256": "a".repeat(64)
-                },
-                {
-                    "client_id": "client-01",
-                    "partition_id": 1,
-                    "compose_service": "supernode-01",
-                    "observed_node_id": "9002",
-                    "auth_public_key_sha256": "b".repeat(64)
-                },
-                {
-                    "client_id": "client-02",
-                    "partition_id": 2,
-                    "compose_service": "supernode-02",
-                    "observed_node_id": "9003",
-                    "auth_public_key_sha256": "c".repeat(64)
-                }
-            ]
+            "nodes": transport_nodes
         }))?;
         std::fs::write(&transport_map, &transport_map_bytes)?;
         let deployment_evidence = temp.path().join("deployment-evidence.subprocess.json");
@@ -148,6 +139,20 @@ impl Harness {
                 "memory_limit": {"value": null, "policy": "unbounded_host_default"}
             })
         };
+        let mut services = vec![service(
+            "superlink",
+            "superlink",
+            "tdaw/flower-superlink:1.32.1",
+            1,
+        )];
+        for partition_id in 0..TEST_FLEET_CAPACITY {
+            services.push(service(
+                &format!("supernode-{partition_id:02}"),
+                "supernode",
+                "tdaw/flower-supernode:1.32.1",
+                partition_id + 2,
+            ));
+        }
         std::fs::write(
             &deployment_evidence,
             serde_json::to_vec_pretty(&json!({
@@ -181,14 +186,9 @@ impl Harness {
                     "appio_tls": false,
                     "superexec_hmac_auth": false
                 },
-                "node_count": 3,
-                "service_count": 4,
-                "services": [
-                    service("superlink", "superlink", "tdaw/flower-superlink:1.32.1", 1),
-                    service("supernode-00", "supernode", "tdaw/flower-supernode:1.32.1", 2),
-                    service("supernode-01", "supernode", "tdaw/flower-supernode:1.32.1", 2),
-                    service("supernode-02", "supernode", "tdaw/flower-supernode:1.32.1", 2)
-                ]
+                "node_count": TEST_FLEET_CAPACITY,
+                "service_count": services.len(),
+                "services": services
             }))?,
         )?;
         let fixture =
@@ -215,6 +215,15 @@ impl Harness {
             flower_boundary.clone(),
             registration.clone(),
         )?;
+        flower
+            .set_nodes(
+                (0..TEST_FLEET_CAPACITY)
+                    .map(|partition_id| {
+                        control_api::execution::FlowerNode::new(9001 + partition_id as u64, true)
+                    })
+                    .collect(),
+            )
+            .await;
         control.initialize_store().await?;
         let data_root = std::fs::canonicalize(data_root)?;
         Ok(Self {
@@ -306,6 +315,86 @@ impl FlowerRunBoundary for MutatingFlowerBoundary {
     fn status<'a>(&'a self, run_id: FlowerRunId) -> FlowerBoundaryFuture<'a, FlowerRunStatus> {
         self.inner.status(run_id)
     }
+
+    fn list_nodes(&self) -> FlowerBoundaryFuture<'_, Vec<control_api::execution::FlowerNode>> {
+        self.inner.list_nodes()
+    }
+}
+
+#[sqlx::test(migrations = "./migrations")]
+#[ignore = "requires the isolated PostgreSQL integration task"]
+async fn deployment_readiness_reports_capacity_and_gates_before_reservation(
+    pool: PgPool,
+) -> Result<(), Box<dyn Error>> {
+    let harness = Harness::new(pool).await?;
+    let router = harness.router();
+
+    let (ready_status, ready) =
+        call(&router, Method::GET, "/api/v1/deployment-readiness", None).await?;
+    assert_eq!(ready_status, StatusCode::OK, "{ready}");
+    assert_eq!(ready["status"], "ready");
+    assert_eq!(ready["flower"]["provisioned_node_count"], 10);
+    assert_eq!(ready["flower"]["online_node_count"], 10);
+    assert_eq!(ready["flower"]["runnable_client_capacity"], 10);
+    assert_openapi_schema("DeploymentReadiness", &ready);
+
+    harness
+        .flower
+        .set_nodes(
+            (0..TEST_FLEET_CAPACITY)
+                .map(|partition_id| {
+                    control_api::execution::FlowerNode::new(
+                        9001 + partition_id as u64,
+                        partition_id < 2,
+                    )
+                })
+                .collect(),
+        )
+        .await;
+    let (degraded_status, degraded) =
+        call(&router, Method::GET, "/api/v1/deployment-readiness", None).await?;
+    assert_eq!(degraded_status, StatusCode::OK, "{degraded}");
+    assert_eq!(degraded["status"], "degraded");
+    assert_eq!(degraded["flower"]["online_node_count"], 2);
+    assert_eq!(degraded["flower"]["runnable_client_capacity"], 2);
+    assert_eq!(
+        degraded["flower"]["issues"][0]["code"],
+        "flower_nodes_unavailable"
+    );
+    assert_openapi_schema("DeploymentReadiness", &degraded);
+
+    let id = create(&router, "flower-visible").await?;
+    let (start_status, start_error) = call(
+        &router,
+        Method::POST,
+        &format!("/api/v1/experiments/{id}/start"),
+        None,
+    )
+    .await?;
+    assert_eq!(
+        start_status,
+        StatusCode::SERVICE_UNAVAILABLE,
+        "{start_error}"
+    );
+    assert_eq!(start_error["error"]["code"], "deployment_not_ready");
+    assert_eq!(start_error["error"]["details"]["requested_clients"], 3);
+    assert_eq!(
+        start_error["error"]["details"]["runnable_client_capacity"],
+        2
+    );
+    assert!(
+        start_error["error"]["details"]["backend_log"]
+            .as_str()
+            .is_some_and(|message| !message.is_empty())
+    );
+    assert_openapi_schema("ErrorEnvelope", &start_error);
+
+    let draft = harness.control.store().get(id).await?;
+    assert_eq!(draft.status, ExperimentStatus::Draft);
+    assert_eq!(draft.lifecycle_revision, 0);
+    assert!(draft.artifact_path.is_none());
+    assert!(harness.flower.snapshot().await.submissions.is_empty());
+    Ok(())
 }
 
 #[sqlx::test(migrations = "./migrations")]
@@ -910,6 +999,72 @@ async fn flower_secaggplus_uses_the_existing_federation_boundary(
     .await?;
     assert_eq!(stop_status, StatusCode::OK, "{stopped}");
     assert_eq!(stopped["status"], "stopped");
+    Ok(())
+}
+
+#[sqlx::test(migrations = "./migrations")]
+#[ignore = "requires the isolated PostgreSQL integration task"]
+async fn flower_failure_projects_bounded_backend_diagnostics(
+    pool: PgPool,
+) -> Result<(), Box<dyn Error>> {
+    let harness = Harness::new(pool).await?;
+    let router = harness.router();
+    let id = create(&router, "flower-visible").await?;
+    let (start_status, started) = call(
+        &router,
+        Method::POST,
+        &format!("/api/v1/experiments/{id}/start"),
+        None,
+    )
+    .await?;
+    assert_eq!(start_status, StatusCode::OK, "{started}");
+
+    let running = harness.control.store().get(id).await?;
+    let run_dir = running.artifact_path.as_ref().expect("artifact path");
+    std::fs::create_dir_all(run_dir)?;
+    std::fs::write(
+        run_dir.join("summary.json"),
+        serde_json::to_vec(&json!({
+            "error_type": "RuntimeError",
+            "error_message": "client training failed",
+            "traceback": "safe traceback excerpt"
+        }))?,
+    )?;
+    let flower_run_id = FlowerRunId::new(running.flower_run_id.expect("Flower run ID"));
+    harness
+        .flower
+        .set_status(
+            flower_run_id,
+            FlowerRunStatus::Finished(FlowerRunOutcome::Failed),
+        )
+        .await?;
+
+    harness.control.reconcile_startup().await?;
+    let (get_status, failed) = call(
+        &router,
+        Method::GET,
+        &format!("/api/v1/experiments/{id}"),
+        None,
+    )
+    .await?;
+    assert_eq!(get_status, StatusCode::OK, "{failed}");
+    assert_eq!(failed["status"], "failed");
+    assert_eq!(failed["failure"]["code"], "flower_run_failed");
+    assert_eq!(
+        failed["failure"]["diagnostic"],
+        "RuntimeError\nclient training failed\nsafe traceback excerpt"
+    );
+    assert_openapi_schema("Experiment", &failed);
+
+    let (list_status, experiments) =
+        call(&router, Method::GET, "/api/v1/experiments", None).await?;
+    assert_eq!(list_status, StatusCode::OK, "{experiments}");
+    let listed = experiments
+        .as_array()
+        .and_then(|records| records.iter().find(|record| record["id"] == id.to_string()))
+        .expect("failed experiment in list response");
+    assert_eq!(listed["failure"]["diagnostic"], Value::Null);
+    assert_openapi_schema("ExperimentSummary", listed);
     Ok(())
 }
 

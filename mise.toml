@@ -195,7 +195,7 @@ run = "uv run --project apps/federation --locked python -m scripts.analyze_final
 description = "Start PostgreSQL, migrate it, and run the Rust experiment control API"
 run = [
   { task = "db-up" },
-  "env TDAW_DATABASE_URL=\"${TDAW_DATABASE_URL:-${DATABASE_URL:-postgresql://tdaw:${TDAW_POSTGRES_PASSWORD:-tdaw-local-only}@127.0.0.1:${TDAW_POSTGRES_PORT:-5432}/tdaw}}\" cargo run --locked -p control-api",
+  "env TDAW_DATABASE_URL=\"${TDAW_DATABASE_URL:-${DATABASE_URL:-postgresql://tdaw:${TDAW_POSTGRES_PASSWORD:-tdaw-local-only}@127.0.0.1:${TDAW_POSTGRES_PORT:-5432}/tdaw}}\" TDAW_FLWR_HOME=\"${TDAW_FLWR_HOME:-$TDAW_DATA_DIR/flower/flwr-home}\" cargo run --locked -p control-api",
 ]
 
 [tasks.web]

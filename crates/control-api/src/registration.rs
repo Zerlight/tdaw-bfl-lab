@@ -20,6 +20,7 @@ use self::evidence::{
 };
 
 const REGISTRATION_SCHEMA_VERSION: &str = "1.0.0";
+const FLOWER_FLEET_CAPACITY: usize = 10;
 const MAX_TRANSPORT_MAP_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_DEPLOYMENT_EVIDENCE_BYTES: u64 = 2 * 1024 * 1024;
 const SUBPROCESS_TOPOLOGY_MANIFEST: &str = "deploy/flower/topology.json";
@@ -100,6 +101,30 @@ pub struct FlowerRegistrationWriter {
     settings: FlowerRegistrationSettings,
 }
 
+/// Validated identity capacity of the configured long-lived Flower federation.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FlowerFleet {
+    isolation_mode: FlowerIsolationMode,
+    node_ids_by_partition: Vec<u64>,
+}
+
+impl FlowerFleet {
+    /// Returns the configured app-process isolation profile.
+    pub const fn isolation_mode(&self) -> FlowerIsolationMode {
+        self.isolation_mode
+    }
+
+    /// Returns the number of manifest-backed SuperNodes in the provisioned fleet.
+    pub fn provisioned_node_count(&self) -> usize {
+        self.node_ids_by_partition.len()
+    }
+
+    /// Returns observed Flower node IDs ordered by logical partition.
+    pub fn node_ids_by_partition(&self) -> &[u64] {
+        &self.node_ids_by_partition
+    }
+}
+
 impl FlowerRegistrationWriter {
     /// Creates a writer from trusted control-plane settings.
     pub fn new(settings: FlowerRegistrationSettings) -> Result<Self, RegistrationError> {
@@ -127,6 +152,16 @@ impl FlowerRegistrationWriter {
             .join(project_run_id.to_string())
     }
 
+    /// Returns the trusted isolation profile selected for this API instance.
+    pub const fn isolation_mode(&self) -> FlowerIsolationMode {
+        self.settings.isolation_mode
+    }
+
+    /// Validates the full provisioned fleet without writing a run registration.
+    pub fn inspect_fleet(&self) -> Result<FlowerFleet, RegistrationError> {
+        Ok(self.prepare_fleet()?.fleet)
+    }
+
     /// Writes one immutable registration and returns its host path.
     pub fn materialize(
         &self,
@@ -145,16 +180,75 @@ impl FlowerRegistrationWriter {
             .ok_or(RegistrationError::InvalidConfig(
                 "data.num_clients must be a positive integer",
             ))?;
+        let prepared = self.prepare_fleet()?;
+        let fleet_capacity = prepared.fleet.provisioned_node_count();
+        if num_clients > fleet_capacity {
+            return Err(RegistrationError::InvalidConfig(
+                "data.num_clients exceeds the provisioned Flower fleet capacity",
+            ));
+        }
+        let artifact_path = self.container_artifact_path(project_run_id);
+        let registration = RunRegistration {
+            schema_version: REGISTRATION_SCHEMA_VERSION,
+            project_run_id,
+            artifact_path,
+            experiment_config,
+            identity_mode: "manifest",
+            nodes: prepared
+                .validated_map
+                .nodes
+                .into_iter()
+                .take(num_clients)
+                .collect(),
+            deployment: DeploymentRecord {
+                flower_version: self.settings.flower_version.clone(),
+                isolation_mode: self.settings.isolation_mode,
+                topology_manifest: prepared.validated_map.topology_manifest,
+                transport_map: self
+                    .settings
+                    .transport_map_path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .unwrap_or("transport-node-map.json")
+                    .to_owned(),
+                node_count: num_clients,
+                evidence_sha256: prepared.evidence_sha256,
+                evidence: prepared.deployment_evidence,
+            },
+        };
+        let bytes =
+            serde_json::to_vec_pretty(&registration).map_err(RegistrationError::Serialize)?;
+        let target = self
+            .settings
+            .registry_directory
+            .join(format!("{project_run_id}.json"));
+        write_atomic_new(&target, &bytes)?;
+        Ok(target)
+    }
+
+    fn prepare_fleet(&self) -> Result<PreparedFleet, RegistrationError> {
         let (transport_map, transport_map_sha256) = self.read_transport_map()?;
         let validated_map = validate_transport_map(
             transport_map,
-            num_clients,
             self.settings.flower_version.as_str(),
             self.settings.isolation_mode.topology_manifest(),
         )?;
+        let node_ids_by_partition = validated_map
+            .nodes
+            .iter()
+            .map(|node| {
+                node.observed_node_id
+                    .parse::<u64>()
+                    .expect("validated transport node IDs are canonical u64 values")
+            })
+            .collect::<Vec<_>>();
+        let fleet = FlowerFleet {
+            isolation_mode: self.settings.isolation_mode,
+            node_ids_by_partition,
+        };
         let (deployment_evidence, evidence_sha256) = self.read_deployment_evidence()?;
         let expected_deployment = ExpectedDeployment {
-            num_clients,
+            num_clients: fleet.provisioned_node_count(),
             flower_version: self.settings.flower_version.as_str(),
             isolation_mode: self.settings.isolation_mode,
             topology_manifest: self.settings.isolation_mode.topology_manifest(),
@@ -169,38 +263,12 @@ impl FlowerRegistrationWriter {
             transport_map_sha256: &transport_map_sha256,
         };
         validate_deployment_evidence(&deployment_evidence, &expected_deployment)?;
-        let artifact_path = self.container_artifact_path(project_run_id);
-        let registration = RunRegistration {
-            schema_version: REGISTRATION_SCHEMA_VERSION,
-            project_run_id,
-            artifact_path,
-            experiment_config,
-            identity_mode: "manifest",
-            nodes: validated_map.nodes,
-            deployment: DeploymentRecord {
-                flower_version: self.settings.flower_version.clone(),
-                isolation_mode: self.settings.isolation_mode,
-                topology_manifest: validated_map.topology_manifest,
-                transport_map: self
-                    .settings
-                    .transport_map_path
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    .unwrap_or("transport-node-map.json")
-                    .to_owned(),
-                node_count: num_clients,
-                evidence_sha256,
-                evidence: deployment_evidence,
-            },
-        };
-        let bytes =
-            serde_json::to_vec_pretty(&registration).map_err(RegistrationError::Serialize)?;
-        let target = self
-            .settings
-            .registry_directory
-            .join(format!("{project_run_id}.json"));
-        write_atomic_new(&target, &bytes)?;
-        Ok(target)
+        Ok(PreparedFleet {
+            fleet,
+            validated_map,
+            deployment_evidence,
+            evidence_sha256,
+        })
     }
 
     fn read_transport_map(&self) -> Result<(TransportMap, String), RegistrationError> {
@@ -338,9 +406,15 @@ struct ValidatedTransportMap {
     nodes: Vec<RegisteredNode>,
 }
 
+struct PreparedFleet {
+    fleet: FlowerFleet,
+    validated_map: ValidatedTransportMap,
+    deployment_evidence: DeploymentEvidence,
+    evidence_sha256: String,
+}
+
 fn validate_transport_map(
     transport_map: TransportMap,
-    num_clients: usize,
     expected_flower_version: &str,
     expected_topology_manifest: &str,
 ) -> Result<ValidatedTransportMap, RegistrationError> {
@@ -362,9 +436,10 @@ fn validate_transport_map(
             transport_map.topology_manifest
         )));
     }
-    if transport_map.topology_manifest.is_empty() || transport_map.nodes.len() != num_clients {
+    let num_clients = transport_map.nodes.len();
+    if transport_map.topology_manifest.is_empty() || num_clients != FLOWER_FLEET_CAPACITY {
         return Err(RegistrationError::InvalidTransportMap(format!(
-            "expected {num_clients} provisioned nodes"
+            "the provisioned fleet must contain exactly {FLOWER_FLEET_CAPACITY} nodes"
         )));
     }
 

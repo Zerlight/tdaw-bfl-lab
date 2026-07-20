@@ -33,16 +33,16 @@ class FlowerRunRegistration:
         return self.identity_mode == "manifest"
 
     def resolver_for_nodes(self, observed_node_ids: list[int]) -> RunIdentityResolver:
-        """Build the immutable run resolver and reject topology mismatches."""
+        """Build the immutable run resolver and require every active manifest node."""
         if len(observed_node_ids) != len(set(observed_node_ids)):
             raise ValueError("Flower Grid returned duplicate observed node IDs")
-        expected_count = self.config.data.num_clients
-        if len(observed_node_ids) != expected_count:
-            raise ValueError(
-                f"Flower run requires {expected_count} online nodes, got {len(observed_node_ids)}"
-            )
-
         if self.identity_mode == "simulation-assigned":
+            expected_count = self.config.data.num_clients
+            if len(observed_node_ids) != expected_count:
+                raise ValueError(
+                    f"Flower simulation requires {expected_count} online nodes, "
+                    f"got {len(observed_node_ids)}"
+                )
             identities = tuple(
                 ManifestClientIdentity(
                     observed_node_id=node_id,
@@ -55,12 +55,10 @@ class FlowerRunRegistration:
 
         expected_node_ids = {identity.observed_node_id for identity in self.identities}
         actual_node_ids = set(observed_node_ids)
-        if actual_node_ids != expected_node_ids:
+        if not expected_node_ids.issubset(actual_node_ids):
             missing = sorted(expected_node_ids - actual_node_ids)
-            unknown = sorted(actual_node_ids - expected_node_ids)
             raise ValueError(
-                f"online Flower nodes do not match the run manifest; missing={missing}, "
-                f"unknown={unknown}"
+                f"active Flower nodes are missing from the run manifest prefix; missing={missing}"
             )
         return RunIdentityResolver(self.identities)
 

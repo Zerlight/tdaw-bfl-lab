@@ -685,6 +685,72 @@ fn run_directory_must_resolve_below_data_root() {
     assert_eq!(error.kind(), ArtifactErrorKind::UnsafePath);
 }
 
+#[test]
+fn failure_diagnostic_prefers_bounded_summary_fields() {
+    let test_run = TestRun::new();
+    fs::write(
+        test_run.run.join("summary.json"),
+        serde_json::to_vec(&json!({
+            "error_type": "ValueError",
+            "error_message": "invalid update\u{1b}[31m",
+            "traceback": "x".repeat(MAX_FAILURE_DIAGNOSTIC_CHARS + 100),
+        }))
+        .expect("serialize failure summary"),
+    )
+    .expect("write failure summary");
+    fs::write(test_run.run.join(STDERR_ARTIFACT), "fallback stderr")
+        .expect("write stderr fallback");
+
+    let diagnostic = test_run
+        .artifacts()
+        .failure_diagnostic()
+        .expect("extract failure diagnostic")
+        .expect("failure diagnostic");
+
+    assert!(diagnostic.starts_with("ValueError\ninvalid update[31m\n"));
+    assert_eq!(diagnostic.chars().count(), MAX_FAILURE_DIAGNOSTIC_CHARS);
+    assert!(diagnostic.ends_with('…'));
+    assert!(!diagnostic.contains("fallback stderr"));
+}
+
+#[test]
+fn failure_diagnostic_falls_back_to_stderr_tail() {
+    let test_run = TestRun::new();
+    fs::write(
+        test_run.run.join(STDERR_ARTIFACT),
+        format!("discarded-prefix\n{}\nfinal failure", "x".repeat(20_000)),
+    )
+    .expect("write stderr log");
+
+    let diagnostic = test_run
+        .artifacts()
+        .failure_diagnostic()
+        .expect("extract stderr diagnostic")
+        .expect("stderr diagnostic");
+
+    assert_eq!(diagnostic.chars().count(), MAX_FAILURE_DIAGNOSTIC_CHARS);
+    assert!(diagnostic.starts_with('…'));
+    assert!(diagnostic.ends_with("final failure"));
+    assert!(!diagnostic.contains("discarded-prefix"));
+}
+
+#[test]
+fn failure_diagnostic_uses_stderr_when_summary_is_malformed() {
+    let test_run = TestRun::new();
+    fs::write(test_run.run.join("summary.json"), b"{not-json\n").expect("write malformed summary");
+    fs::write(test_run.run.join(STDERR_ARTIFACT), "runner traceback")
+        .expect("write stderr fallback");
+
+    assert_eq!(
+        test_run
+            .artifacts()
+            .failure_diagnostic()
+            .expect("extract stderr despite malformed summary")
+            .as_deref(),
+        Some("runner traceback")
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn event_query_does_not_follow_artifact_symlinks() {

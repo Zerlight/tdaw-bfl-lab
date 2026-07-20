@@ -66,6 +66,7 @@ export function ExperimentRow({
   onToggleCompare,
   pendingAction,
   selectionDisabled,
+  startBlockReason,
 }: {
   canStart: boolean;
   experiment: ExperimentRecord;
@@ -77,7 +78,11 @@ export function ExperimentRow({
   onToggleCompare: (id: string, checked: boolean) => void;
   pendingAction: string | null;
   selectionDisabled: boolean;
+  startBlockReason: string;
 }) {
+  const failure = experiment.failure;
+  const startReasonId = `start-${experiment.id}-reason`;
+
   return (
     <TableRow>
       <TableCell>
@@ -103,6 +108,24 @@ export function ExperimentRow({
       </TableCell>
       <TableCell>
         <ExperimentStatusBadge status={experiment.status} />
+        {failure ? (
+          <div className="mt-1.5 max-w-64 text-xs">
+            <p className="line-clamp-2 font-medium" title={failure.message}>
+              {failure.message}
+            </p>
+            <p className="mt-1 font-mono text-muted-foreground">
+              {failure.code}
+            </p>
+          </div>
+        ) : experiment.status === "draft" && !canStart ? (
+          <p
+            className="mt-1.5 max-w-40 truncate text-muted-foreground text-xs"
+            id={startReasonId}
+            title={startBlockReason}
+          >
+            Start unavailable: {startBlockReason}
+          </p>
+        ) : null}
       </TableCell>
       <TableCell className="text-muted-foreground">
         {experimentMode(experiment)}
@@ -110,10 +133,11 @@ export function ExperimentRow({
       <MetricCells experiment={experiment} />
       <TableCell>
         <div className="flex justify-end gap-1">
-          {canStart ? (
+          {experiment.status === "draft" ? (
             <Button
+              aria-describedby={!canStart ? startReasonId : undefined}
               aria-label={`Start ${experiment.name}`}
-              disabled={pendingAction !== null}
+              disabled={pendingAction !== null || !canStart}
               loading={pendingAction === `start:${experiment.id}`}
               onClick={() => void onLifecycleAction(experiment, "start")}
               size="xs"

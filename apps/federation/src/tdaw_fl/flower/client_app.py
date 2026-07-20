@@ -115,8 +115,13 @@ def _train_visible(msg: Message, context: Context) -> Message:
     if enforce_node_config:
         if context.node_config.get(PARTITION_ID_KEY) != partition_id:
             raise ValueError("server assignment does not match this SuperNode partition-id")
-        if context.node_config.get(NUM_PARTITIONS_KEY) != num_partitions:
-            raise ValueError("server assignment does not match this SuperNode num-partitions")
+        node_num_partitions = context.node_config.get(NUM_PARTITIONS_KEY)
+        if (
+            isinstance(node_num_partitions, bool)
+            or not isinstance(node_num_partitions, int)
+            or node_num_partitions < num_partitions
+        ):
+            raise ValueError("experiment partitions exceed this SuperNode deployment capacity")
 
     base_vector = single_vector(arrays, label="global model")
     result = _train_partition(
@@ -160,7 +165,7 @@ def _train_secaggplus(msg: Message, context: Context) -> Message:
     node_num_partitions = _node_config_integer(context, NUM_PARTITIONS_KEY, minimum=2)
     if (
         num_partitions != config.data.num_clients
-        or node_num_partitions != num_partitions
+        or node_num_partitions < num_partitions
         or partition_id >= num_partitions
     ):
         raise ValueError("SuperNode partition is inconsistent with SecAgg+ experiment config")

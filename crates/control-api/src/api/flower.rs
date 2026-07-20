@@ -562,6 +562,7 @@ impl ControlPlane {
                 let outcome = TerminalOutcome::Failed {
                     code: "flower_run_stopped_externally".to_owned(),
                     message: "Flower reported a stop without a control API stop request".to_owned(),
+                    diagnostic: None,
                 };
                 self.store
                     .mark_terminal(record.id, record.lifecycle_revision, outcome, None)
@@ -635,6 +636,7 @@ impl ControlPlane {
                 code: "flower_start_compensated".to_owned(),
                 message: "Flower accepted the run, but the start lifecycle transition could not be confirmed; cancellation completed"
                     .to_owned(),
+                diagnostic: None,
             },
         };
         Ok(self
@@ -656,12 +658,14 @@ fn tracked_untracked_flower_outcome(
             code: "flower_start_compensated".to_owned(),
             message: "Flower accepted the run, but the start lifecycle transition was not confirmed; cancellation completed"
                 .to_owned(),
+            diagnostic: None,
         },
         (UntrackedFlowerTerminal::Completed, _) => TerminalOutcome::Completed,
         (UntrackedFlowerTerminal::Failed, _) => TerminalOutcome::Failed {
             code: "flower_run_failed".to_owned(),
             message: "Flower reported a failed run before its identity was durably attached"
                 .to_owned(),
+            diagnostic: None,
         },
     }
 }
@@ -678,16 +682,19 @@ fn unattached_flower_outcome(
             code: "flower_start_compensated".to_owned(),
             message: "Flower accepted the run, but its lifecycle identity could not be persisted; cancellation completed"
                 .to_owned(),
+            diagnostic: None,
         },
         (UntrackedFlowerTerminal::Completed, _) => TerminalOutcome::Failed {
             code: "flower_run_completed_untracked".to_owned(),
             message: "Flower completed before its run ID could be attached to the control lifecycle"
                 .to_owned(),
+            diagnostic: None,
         },
         (UntrackedFlowerTerminal::Failed, _) => TerminalOutcome::Failed {
             code: "flower_run_failed".to_owned(),
             message: "Flower reported a failed run before its identity was durably attached"
                 .to_owned(),
+            diagnostic: None,
         },
     }
 }

@@ -5,14 +5,16 @@ import {
   artifactMetadataSchema,
   clientDecisionSchema,
   createExperimentRequestSchema,
-  currentExperimentConfig,
+  deploymentReadinessSchema,
   errorEnvelopeSchema,
   experimentRecordSchema,
+  experimentSummarySchema,
   healthSchema,
   roundMetricSchema,
   sampleCatalogSchema,
   type ArtifactMetadata,
   type ClientDecision,
+  type DeploymentReadiness,
   type ExperimentFormValues,
   type ExperimentRecord,
   type ExperimentStatus,
@@ -23,6 +25,7 @@ import {
 
 export const API_PROXY_BASE = "/tdaw-data";
 export const HEALTH_POLL_INTERVAL_MS = 10_000;
+export const READINESS_POLL_INTERVAL_MS = 5_000;
 export const STATUS_POLL_INTERVAL_MS = 1_000;
 export const METRICS_POLL_INTERVAL_MS = 2_000;
 export const CLIENTS_POLL_INTERVAL_MS = 1_500;
@@ -94,6 +97,10 @@ function appendQuery(path: string, values: Record<string, number>): string {
 
 export function healthUrl(): string {
   return `${API_PROXY_BASE}/health`;
+}
+
+export function deploymentReadinessUrl(): string {
+  return `${API_PROXY_BASE}/deployment-readiness`;
 }
 
 export function experimentsUrl(): string {
@@ -264,10 +271,20 @@ export async function getHealth(): Promise<Health> {
   return fetchHealth(healthUrl());
 }
 
+export async function fetchDeploymentReadiness(
+  url: string,
+): Promise<DeploymentReadiness> {
+  return request(url, deploymentReadinessSchema);
+}
+
+export async function getDeploymentReadiness(): Promise<DeploymentReadiness> {
+  return fetchDeploymentReadiness(deploymentReadinessUrl());
+}
+
 export async function fetchExperiments(
   url: string,
 ): Promise<ExperimentRecord[]> {
-  return request(url, experimentRecordSchema.array());
+  return request(url, experimentSummarySchema.array());
 }
 
 export async function listExperiments(): Promise<ExperimentRecord[]> {
@@ -443,14 +460,32 @@ export function isTerminalStatus(status: ExperimentStatus): boolean {
   return TERMINAL_STATUSES.has(status);
 }
 
-export function canStartExperiment(experiment: ExperimentRecord): boolean {
-  const config = currentExperimentConfig(experiment);
-  return (
-    experiment.status === "draft" &&
-    config !== null &&
-    (config.execution.mode !== "flower-secaggplus" ||
-      config.secaggplus !== undefined)
-  );
+export type ApiErrorPresentation = {
+  backendLog: string | null;
+  code: string | null;
+  message: string;
+};
+
+export function apiErrorPresentation(error: unknown): ApiErrorPresentation {
+  if (error instanceof ApiError) {
+    const backendLog = error.details?.backend_log;
+    return {
+      backendLog:
+        typeof backendLog === "string" && backendLog.trim().length > 0
+          ? backendLog
+          : null,
+      code: error.code,
+      message: error.message,
+    };
+  }
+  return {
+    backendLog: null,
+    code: null,
+    message:
+      error instanceof Error
+        ? error.message
+        : "The control API returned an unknown error.",
+  };
 }
 
 export const isTerminalExperimentStatus = isTerminalStatus;

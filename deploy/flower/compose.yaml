@@ -95,7 +95,7 @@ services:
     command:
       - --insecure
       - --superlink=superlink:9092
-      - --node-config=partition-id=0 num-partitions=5
+      - --node-config=partition-id=0 num-partitions=10
       - --isolation=subprocess
       - --health-server-address=0.0.0.0:8080
 
@@ -104,7 +104,7 @@ services:
     command:
       - --insecure
       - --superlink=superlink:9092
-      - --node-config=partition-id=1 num-partitions=5
+      - --node-config=partition-id=1 num-partitions=10
       - --isolation=subprocess
       - --health-server-address=0.0.0.0:8080
 
@@ -113,7 +113,7 @@ services:
     command:
       - --insecure
       - --superlink=superlink:9092
-      - --node-config=partition-id=2 num-partitions=5
+      - --node-config=partition-id=2 num-partitions=10
       - --isolation=subprocess
       - --health-server-address=0.0.0.0:8080
 
@@ -122,7 +122,7 @@ services:
     command:
       - --insecure
       - --superlink=superlink:9092
-      - --node-config=partition-id=3 num-partitions=5
+      - --node-config=partition-id=3 num-partitions=10
       - --isolation=subprocess
       - --health-server-address=0.0.0.0:8080
 
@@ -131,7 +131,52 @@ services:
     command:
       - --insecure
       - --superlink=superlink:9092
-      - --node-config=partition-id=4 num-partitions=5
+      - --node-config=partition-id=4 num-partitions=10
+      - --isolation=subprocess
+      - --health-server-address=0.0.0.0:8080
+
+  supernode-05:
+    <<: *supernode
+    command:
+      - --insecure
+      - --superlink=superlink:9092
+      - --node-config=partition-id=5 num-partitions=10
+      - --isolation=subprocess
+      - --health-server-address=0.0.0.0:8080
+
+  supernode-06:
+    <<: *supernode
+    command:
+      - --insecure
+      - --superlink=superlink:9092
+      - --node-config=partition-id=6 num-partitions=10
+      - --isolation=subprocess
+      - --health-server-address=0.0.0.0:8080
+
+  supernode-07:
+    <<: *supernode
+    command:
+      - --insecure
+      - --superlink=superlink:9092
+      - --node-config=partition-id=7 num-partitions=10
+      - --isolation=subprocess
+      - --health-server-address=0.0.0.0:8080
+
+  supernode-08:
+    <<: *supernode
+    command:
+      - --insecure
+      - --superlink=superlink:9092
+      - --node-config=partition-id=8 num-partitions=10
+      - --isolation=subprocess
+      - --health-server-address=0.0.0.0:8080
+
+  supernode-09:
+    <<: *supernode
+    command:
+      - --insecure
+      - --superlink=superlink:9092
+      - --node-config=partition-id=9 num-partitions=10
       - --isolation=subprocess
       - --health-server-address=0.0.0.0:8080
 

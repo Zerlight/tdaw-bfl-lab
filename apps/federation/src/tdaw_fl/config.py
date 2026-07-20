@@ -9,6 +9,8 @@ from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any, Self
 
+FLOWER_NODE_CAPACITY = 10
+
 
 @dataclass(frozen=True)
 class RunConfig:
@@ -283,6 +285,11 @@ class ExperimentConfig:
             "flower-secaggplus",
         }:
             raise ValueError("unsupported execution.mode")
+        if (
+            self.execution.mode in {"flower-visible", "flower-secaggplus"}
+            and self.data.num_clients > FLOWER_NODE_CAPACITY
+        ):
+            raise ValueError(f"Flower modes support at most {FLOWER_NODE_CAPACITY} logical clients")
         _require_nonempty_string(self.execution.device, "execution.device")
         _require_boolean(
             self.execution.allow_python_fallback,

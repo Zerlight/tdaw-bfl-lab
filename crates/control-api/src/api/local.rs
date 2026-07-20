@@ -11,7 +11,7 @@ use crate::execution::{
     LocalRunHandle, LocalRunRequest, OrphanProcessOutcome, TerminationOutcome,
     local_process_start_time, terminate_local_orphan,
 };
-use crate::store::{ExperimentRecord, ExperimentStatus, ProcessExit, TerminalOutcome};
+use crate::store::{ExperimentRecord, ExperimentStatus, ProcessExit, StoreError, TerminalOutcome};
 
 use super::{ApiError, ControlPlane, ControlPlaneError};
 
@@ -106,6 +106,7 @@ impl LocalTerminalObservation {
             outcome: TerminalOutcome::Failed {
                 code: code.to_owned(),
                 message: message.to_owned(),
+                diagnostic: None,
             },
             process_exit: Some(process_exit(status)),
         }
@@ -116,6 +117,7 @@ impl LocalTerminalObservation {
             outcome: TerminalOutcome::Failed {
                 code: "local_runner_wait_failed".to_owned(),
                 message: error.to_string(),
+                diagnostic: None,
             },
             process_exit: None,
         }
@@ -432,7 +434,7 @@ impl ControlPlane {
                     .persist_local_observation(&record, &observation)
                     .await
                 {
-                    Ok(()) => {
+                    Ok(_) => {
                         control.local_runs.lock().await.remove(&id);
                         return;
                     }
@@ -449,26 +451,37 @@ impl ControlPlane {
         });
     }
 
-    async fn persist_local_observation(
+    pub(super) async fn persist_local_observation(
         &self,
         record: &ExperimentRecord,
         observation: &LocalTerminalObservation,
-    ) -> Result<(), ControlPlaneError> {
+    ) -> Result<ExperimentRecord, StoreError> {
         if matches!(
             record.status,
             ExperimentStatus::Completed | ExperimentStatus::Failed | ExperimentStatus::Stopped
         ) {
-            return Ok(());
+            return Ok(record.clone());
         }
+        let outcome = match observation.outcome.clone() {
+            TerminalOutcome::Failed {
+                code,
+                message,
+                diagnostic: None,
+            } => TerminalOutcome::Failed {
+                code,
+                message,
+                diagnostic: self.artifact_failure_diagnostic(record),
+            },
+            outcome => outcome,
+        };
         self.store
             .mark_terminal(
                 record.id,
                 record.lifecycle_revision,
-                observation.outcome.clone(),
+                outcome,
                 record.local_pid.and(observation.process_exit),
             )
-            .await?;
-        Ok(())
+            .await
     }
 }
 
@@ -502,6 +515,7 @@ fn natural_local_outcome(status: &ExitStatus) -> TerminalOutcome {
         TerminalOutcome::Failed {
             code: "local_runner_failed".to_owned(),
             message: format!("local runner exited with {status}"),
+            diagnostic: None,
         }
     }
 }
@@ -562,6 +576,7 @@ mod tests {
             TerminalOutcome::Failed {
                 code: "identity_failed".to_owned(),
                 message: "identity could not be verified".to_owned(),
+                diagnostic: None,
             }
         );
     }

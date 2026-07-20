@@ -66,7 +66,7 @@ services:
   supernode-00:
     command:
       - --superlink=superlink:9092
-      - --node-config=partition-id=0 num-partitions=5
+      - --node-config=partition-id=0 num-partitions=10
       - --isolation=process
       - --clientappio-api-address=0.0.0.0:9094
       - --health-server-address=0.0.0.0:8080
@@ -85,7 +85,7 @@ services:
   supernode-01:
     command:
       - --superlink=superlink:9092
-      - --node-config=partition-id=1 num-partitions=5
+      - --node-config=partition-id=1 num-partitions=10
       - --isolation=process
       - --clientappio-api-address=0.0.0.0:9094
       - --health-server-address=0.0.0.0:8080
@@ -104,7 +104,7 @@ services:
   supernode-02:
     command:
       - --superlink=superlink:9092
-      - --node-config=partition-id=2 num-partitions=5
+      - --node-config=partition-id=2 num-partitions=10
       - --isolation=process
       - --clientappio-api-address=0.0.0.0:9094
       - --health-server-address=0.0.0.0:8080
@@ -123,7 +123,7 @@ services:
   supernode-03:
     command:
       - --superlink=superlink:9092
-      - --node-config=partition-id=3 num-partitions=5
+      - --node-config=partition-id=3 num-partitions=10
       - --isolation=process
       - --clientappio-api-address=0.0.0.0:9094
       - --health-server-address=0.0.0.0:8080
@@ -142,7 +142,7 @@ services:
   supernode-04:
     command:
       - --superlink=superlink:9092
-      - --node-config=partition-id=4 num-partitions=5
+      - --node-config=partition-id=4 num-partitions=10
       - --isolation=process
       - --clientappio-api-address=0.0.0.0:9094
       - --health-server-address=0.0.0.0:8080
@@ -157,6 +157,101 @@ services:
       - supernode-04-appio-cert
       - supernode-04-appio-key
       - supernode-04-superexec-auth
+
+  supernode-05:
+    command:
+      - --superlink=superlink:9092
+      - --node-config=partition-id=5 num-partitions=10
+      - --isolation=process
+      - --clientappio-api-address=0.0.0.0:9094
+      - --health-server-address=0.0.0.0:8080
+      - --root-certificates=/run/secrets/flower-ca
+      - --auth-supernode-private-key=/run/secrets/supernode-05-key
+      - --appio-ssl-ca-certfile=/run/secrets/flower-ca
+      - --appio-ssl-certfile=/run/secrets/supernode-05-appio-cert
+      - --appio-ssl-keyfile=/run/secrets/supernode-05-appio-key
+      - --superexec-auth-secret-file=/run/secrets/supernode-05-superexec-auth
+    volumes: !override []
+    secrets:
+      - supernode-05-appio-cert
+      - supernode-05-appio-key
+      - supernode-05-superexec-auth
+
+  supernode-06:
+    command:
+      - --superlink=superlink:9092
+      - --node-config=partition-id=6 num-partitions=10
+      - --isolation=process
+      - --clientappio-api-address=0.0.0.0:9094
+      - --health-server-address=0.0.0.0:8080
+      - --root-certificates=/run/secrets/flower-ca
+      - --auth-supernode-private-key=/run/secrets/supernode-06-key
+      - --appio-ssl-ca-certfile=/run/secrets/flower-ca
+      - --appio-ssl-certfile=/run/secrets/supernode-06-appio-cert
+      - --appio-ssl-keyfile=/run/secrets/supernode-06-appio-key
+      - --superexec-auth-secret-file=/run/secrets/supernode-06-superexec-auth
+    volumes: !override []
+    secrets:
+      - supernode-06-appio-cert
+      - supernode-06-appio-key
+      - supernode-06-superexec-auth
+
+  supernode-07:
+    command:
+      - --superlink=superlink:9092
+      - --node-config=partition-id=7 num-partitions=10
+      - --isolation=process
+      - --clientappio-api-address=0.0.0.0:9094
+      - --health-server-address=0.0.0.0:8080
+      - --root-certificates=/run/secrets/flower-ca
+      - --auth-supernode-private-key=/run/secrets/supernode-07-key
+      - --appio-ssl-ca-certfile=/run/secrets/flower-ca
+      - --appio-ssl-certfile=/run/secrets/supernode-07-appio-cert
+      - --appio-ssl-keyfile=/run/secrets/supernode-07-appio-key
+      - --superexec-auth-secret-file=/run/secrets/supernode-07-superexec-auth
+    volumes: !override []
+    secrets:
+      - supernode-07-appio-cert
+      - supernode-07-appio-key
+      - supernode-07-superexec-auth
+
+  supernode-08:
+    command:
+      - --superlink=superlink:9092
+      - --node-config=partition-id=8 num-partitions=10
+      - --isolation=process
+      - --clientappio-api-address=0.0.0.0:9094
+      - --health-server-address=0.0.0.0:8080
+      - --root-certificates=/run/secrets/flower-ca
+      - --auth-supernode-private-key=/run/secrets/supernode-08-key
+      - --appio-ssl-ca-certfile=/run/secrets/flower-ca
+      - --appio-ssl-certfile=/run/secrets/supernode-08-appio-cert
+      - --appio-ssl-keyfile=/run/secrets/supernode-08-appio-key
+      - --superexec-auth-secret-file=/run/secrets/supernode-08-superexec-auth
+    volumes: !override []
+    secrets:
+      - supernode-08-appio-cert
+      - supernode-08-appio-key
+      - supernode-08-superexec-auth
+
+  supernode-09:
+    command:
+      - --superlink=superlink:9092
+      - --node-config=partition-id=9 num-partitions=10
+      - --isolation=process
+      - --clientappio-api-address=0.0.0.0:9094
+      - --health-server-address=0.0.0.0:8080
+      - --root-certificates=/run/secrets/flower-ca
+      - --auth-supernode-private-key=/run/secrets/supernode-09-key
+      - --appio-ssl-ca-certfile=/run/secrets/flower-ca
+      - --appio-ssl-certfile=/run/secrets/supernode-09-appio-cert
+      - --appio-ssl-keyfile=/run/secrets/supernode-09-appio-key
+      - --superexec-auth-secret-file=/run/secrets/supernode-09-superexec-auth
+    volumes: !override []
+    secrets:
+      - supernode-09-appio-cert
+      - supernode-09-appio-key
+      - supernode-09-superexec-auth
 
   superexec-serverapp:
     build:
@@ -281,6 +376,81 @@ services:
       - flower-ca
       - supernode-04-superexec-auth
 
+  superexec-clientapp-05:
+    <<: *superexec-clientapp
+    command:
+      - --plugin-type=clientapp
+      - --appio-api-address=supernode-05:9094
+      - --root-certificates=/run/secrets/flower-ca
+      - --superexec-auth-secret-file=/run/secrets/supernode-05-superexec-auth
+      - --health-server-address=0.0.0.0:8080
+    depends_on:
+      supernode-05:
+        condition: service_healthy
+    secrets:
+      - flower-ca
+      - supernode-05-superexec-auth
+
+  superexec-clientapp-06:
+    <<: *superexec-clientapp
+    command:
+      - --plugin-type=clientapp
+      - --appio-api-address=supernode-06:9094
+      - --root-certificates=/run/secrets/flower-ca
+      - --superexec-auth-secret-file=/run/secrets/supernode-06-superexec-auth
+      - --health-server-address=0.0.0.0:8080
+    depends_on:
+      supernode-06:
+        condition: service_healthy
+    secrets:
+      - flower-ca
+      - supernode-06-superexec-auth
+
+  superexec-clientapp-07:
+    <<: *superexec-clientapp
+    command:
+      - --plugin-type=clientapp
+      - --appio-api-address=supernode-07:9094
+      - --root-certificates=/run/secrets/flower-ca
+      - --superexec-auth-secret-file=/run/secrets/supernode-07-superexec-auth
+      - --health-server-address=0.0.0.0:8080
+    depends_on:
+      supernode-07:
+        condition: service_healthy
+    secrets:
+      - flower-ca
+      - supernode-07-superexec-auth
+
+  superexec-clientapp-08:
+    <<: *superexec-clientapp
+    command:
+      - --plugin-type=clientapp
+      - --appio-api-address=supernode-08:9094
+      - --root-certificates=/run/secrets/flower-ca
+      - --superexec-auth-secret-file=/run/secrets/supernode-08-superexec-auth
+      - --health-server-address=0.0.0.0:8080
+    depends_on:
+      supernode-08:
+        condition: service_healthy
+    secrets:
+      - flower-ca
+      - supernode-08-superexec-auth
+
+  superexec-clientapp-09:
+    <<: *superexec-clientapp
+    command:
+      - --plugin-type=clientapp
+      - --appio-api-address=supernode-09:9094
+      - --root-certificates=/run/secrets/flower-ca
+      - --superexec-auth-secret-file=/run/secrets/supernode-09-superexec-auth
+      - --health-server-address=0.0.0.0:8080
+    depends_on:
+      supernode-09:
+        condition: service_healthy
+    secrets:
+      - flower-ca
+      - supernode-09-superexec-auth
+
 secrets:
   server-superexec-auth:
     file: ./secrets/server-superexec-auth
@@ -314,3 +484,33 @@ secrets:
     file: ./secrets/supernode-04-appio.key
   supernode-04-superexec-auth:
     file: ./secrets/supernode-04-superexec-auth
+  supernode-05-appio-cert:
+    file: ./secrets/supernode-05-appio.pem
+  supernode-05-appio-key:
+    file: ./secrets/supernode-05-appio.key
+  supernode-05-superexec-auth:
+    file: ./secrets/supernode-05-superexec-auth
+  supernode-06-appio-cert:
+    file: ./secrets/supernode-06-appio.pem
+  supernode-06-appio-key:
+    file: ./secrets/supernode-06-appio.key
+  supernode-06-superexec-auth:
+    file: ./secrets/supernode-06-superexec-auth
+  supernode-07-appio-cert:
+    file: ./secrets/supernode-07-appio.pem
+  supernode-07-appio-key:
+    file: ./secrets/supernode-07-appio.key
+  supernode-07-superexec-auth:
+    file: ./secrets/supernode-07-superexec-auth
+  supernode-08-appio-cert:
+    file: ./secrets/supernode-08-appio.pem
+  supernode-08-appio-key:
+    file: ./secrets/supernode-08-appio.key
+  supernode-08-superexec-auth:
+    file: ./secrets/supernode-08-superexec-auth
+  supernode-09-appio-cert:
+    file: ./secrets/supernode-09-appio.pem
+  supernode-09-appio-key:
+    file: ./secrets/supernode-09-appio.key
+  supernode-09-superexec-auth:
+    file: ./secrets/supernode-09-superexec-auth

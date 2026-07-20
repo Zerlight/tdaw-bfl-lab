@@ -60,7 +60,7 @@ def _validate_topology(value: dict[str, object]) -> tuple[str, set[tuple[str, in
     if not isinstance(isolation, str) or isolation not in TOPOLOGY_MANIFESTS:
         raise DeploymentReadinessError("topology isolation must be 'subprocess' or 'process'")
     if value.get("num_partitions") != NUM_PARTITIONS:
-        raise DeploymentReadinessError("topology must declare five partitions")
+        raise DeploymentReadinessError(f"topology must declare {NUM_PARTITIONS} partitions")
 
     nodes = _object_list(value.get("nodes"), "topology.nodes")
     actual = {_topology_tuple(node, f"topology.nodes[{index}]") for index, node in enumerate(nodes)}
@@ -320,7 +320,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         online_nodes_path=args.online_nodes,
         compose_path=args.compose,
     )
-    print("five authenticated manifest nodes are online and Compose policy is valid")
+    print(f"{NUM_PARTITIONS} authenticated manifest nodes are online and Compose policy is valid")
     return 0
 
 

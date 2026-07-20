@@ -57,6 +57,15 @@ impl ValidatedConfig {
         self.execution_mode
     }
 
+    /// Returns the validated logical client count.
+    pub fn num_clients(&self) -> usize {
+        self.value
+            .pointer("/data/num_clients")
+            .and_then(Value::as_u64)
+            .and_then(|value| usize::try_from(value).ok())
+            .expect("the shared schema requires data.num_clients to fit usize")
+    }
+
     /// Builds the runner input config with a control-plane-owned artifact directory.
     pub fn for_artifact_path(&self, artifact_path: &Path) -> Value {
         let mut value = self.value.clone();

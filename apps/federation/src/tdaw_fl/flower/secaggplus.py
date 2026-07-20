@@ -185,20 +185,24 @@ class AggregateOnlyFedAvg(FedAvg):
             raise RuntimeError(f"round {self._configured_round} is still awaiting aggregation")
 
         available = list(client_manager.all().values())
-        identities = self._identity_resolver.resolve_round(client.node_id for client in available)
         expected_node_ids = frozenset(self._identity_resolver.observed_node_ids)
+        available_by_node = {client.node_id: client for client in available}
+        if len(available_by_node) != len(available):
+            raise RuntimeError("Flower client manager returned duplicate observed node IDs")
+        identities = self._identity_resolver.resolve_round(
+            node_id for node_id in available_by_node if node_id in expected_node_ids
+        )
         actual_node_ids = frozenset(identity.observed_node_id for identity in identities)
         if actual_node_ids != expected_node_ids:
             missing = sorted(expected_node_ids - actual_node_ids)
-            unknown = sorted(actual_node_ids - expected_node_ids)
             raise RuntimeError(
-                "available Flower clients do not match the SecAgg+ run manifest: "
-                f"missing={missing}, unknown={unknown}"
+                "active Flower clients are missing from the SecAgg+ run manifest prefix: "
+                f"missing={missing}"
             )
 
         clients_by_node = {
-            identity.observed_node_id: client
-            for identity, client in zip(identities, available, strict=True)
+            identity.observed_node_id: available_by_node[identity.observed_node_id]
+            for identity in identities
         }
         ordered_identities = sorted(identities, key=lambda identity: identity.client_id)
         selected_client_ids = set(

@@ -11,6 +11,12 @@ comparing workshop experiments through the Rust control API.
 - Zod-validates every API payload before rendering it.
 - Creates contract-valid draft experiments, starts/stops eligible runs, and
   revalidates lifecycle state after successful or failed mutations.
+- Uses the deployment-readiness contract to cap Flower experiments at ten
+  logical clients and disables start actions when the selected client count is
+  not runnable. Draft creation remains available while infrastructure is down.
+- Shows persisted failure codes/messages and bounded backend diagnostics for
+  failed runs. Lifecycle errors render a sanitized backend log excerpt when the
+  error envelope provides one.
 - Starts Flower SecAgg+ runs with the official-example-aligned protocol profile,
   fixes that mode to FedAvg without server validation, and never requests or
   renders per-client evidence for aggregate-only runs.

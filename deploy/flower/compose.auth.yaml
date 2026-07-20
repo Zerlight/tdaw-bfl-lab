@@ -17,7 +17,7 @@ services:
   supernode-00:
     command:
       - --superlink=superlink:9092
-      - --node-config=partition-id=0 num-partitions=5
+      - --node-config=partition-id=0 num-partitions=10
       - --isolation=subprocess
       - --health-server-address=0.0.0.0:8080
       - --root-certificates=/run/secrets/flower-ca
@@ -29,7 +29,7 @@ services:
   supernode-01:
     command:
       - --superlink=superlink:9092
-      - --node-config=partition-id=1 num-partitions=5
+      - --node-config=partition-id=1 num-partitions=10
       - --isolation=subprocess
       - --health-server-address=0.0.0.0:8080
       - --root-certificates=/run/secrets/flower-ca
@@ -41,7 +41,7 @@ services:
   supernode-02:
     command:
       - --superlink=superlink:9092
-      - --node-config=partition-id=2 num-partitions=5
+      - --node-config=partition-id=2 num-partitions=10
       - --isolation=subprocess
       - --health-server-address=0.0.0.0:8080
       - --root-certificates=/run/secrets/flower-ca
@@ -53,7 +53,7 @@ services:
   supernode-03:
     command:
       - --superlink=superlink:9092
-      - --node-config=partition-id=3 num-partitions=5
+      - --node-config=partition-id=3 num-partitions=10
       - --isolation=subprocess
       - --health-server-address=0.0.0.0:8080
       - --root-certificates=/run/secrets/flower-ca
@@ -65,7 +65,7 @@ services:
   supernode-04:
     command:
       - --superlink=superlink:9092
-      - --node-config=partition-id=4 num-partitions=5
+      - --node-config=partition-id=4 num-partitions=10
       - --isolation=subprocess
       - --health-server-address=0.0.0.0:8080
       - --root-certificates=/run/secrets/flower-ca
@@ -73,6 +73,66 @@ services:
     secrets:
       - flower-ca
       - supernode-04-key
+
+  supernode-05:
+    command:
+      - --superlink=superlink:9092
+      - --node-config=partition-id=5 num-partitions=10
+      - --isolation=subprocess
+      - --health-server-address=0.0.0.0:8080
+      - --root-certificates=/run/secrets/flower-ca
+      - --auth-supernode-private-key=/run/secrets/supernode-05-key
+    secrets:
+      - flower-ca
+      - supernode-05-key
+
+  supernode-06:
+    command:
+      - --superlink=superlink:9092
+      - --node-config=partition-id=6 num-partitions=10
+      - --isolation=subprocess
+      - --health-server-address=0.0.0.0:8080
+      - --root-certificates=/run/secrets/flower-ca
+      - --auth-supernode-private-key=/run/secrets/supernode-06-key
+    secrets:
+      - flower-ca
+      - supernode-06-key
+
+  supernode-07:
+    command:
+      - --superlink=superlink:9092
+      - --node-config=partition-id=7 num-partitions=10
+      - --isolation=subprocess
+      - --health-server-address=0.0.0.0:8080
+      - --root-certificates=/run/secrets/flower-ca
+      - --auth-supernode-private-key=/run/secrets/supernode-07-key
+    secrets:
+      - flower-ca
+      - supernode-07-key
+
+  supernode-08:
+    command:
+      - --superlink=superlink:9092
+      - --node-config=partition-id=8 num-partitions=10
+      - --isolation=subprocess
+      - --health-server-address=0.0.0.0:8080
+      - --root-certificates=/run/secrets/flower-ca
+      - --auth-supernode-private-key=/run/secrets/supernode-08-key
+    secrets:
+      - flower-ca
+      - supernode-08-key
+
+  supernode-09:
+    command:
+      - --superlink=superlink:9092
+      - --node-config=partition-id=9 num-partitions=10
+      - --isolation=subprocess
+      - --health-server-address=0.0.0.0:8080
+      - --root-certificates=/run/secrets/flower-ca
+      - --auth-supernode-private-key=/run/secrets/supernode-09-key
+    secrets:
+      - flower-ca
+      - supernode-09-key
 
 secrets:
   flower-ca:
@@ -91,3 +151,13 @@ secrets:
     file: ./secrets/supernode-03
   supernode-04-key:
     file: ./secrets/supernode-04
+  supernode-05-key:
+    file: ./secrets/supernode-05
+  supernode-06-key:
+    file: ./secrets/supernode-06
+  supernode-07-key:
+    file: ./secrets/supernode-07
+  supernode-08-key:
+    file: ./secrets/supernode-08
+  supernode-09-key:
+    file: ./secrets/supernode-09

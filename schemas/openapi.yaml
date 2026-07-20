@@ -25,9 +25,27 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Health" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
+  /api/v1/deployment-readiness:
+    get:
+      operationId: getDeploymentReadiness
+      description: >-
+        Returns a read-only snapshot of local-runner availability and the
+        authenticated Flower fleet reported by the configured SuperLink. This
+        endpoint never creates containers or accesses the Docker Engine.
+      responses:
+        "200":
+          description: Point-in-time deployment readiness snapshot
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DeploymentReadiness" }
+        "405": { $ref: "#/components/responses/MethodNotAllowed" }
   /api/v1/experiments:
     get:
       operationId: listExperiments
+      description: >-
+        Returns summary records. Failed records include their code and message,
+        while diagnostic excerpts are reserved for the single-experiment and
+        lifecycle responses.
       responses:
         "200":
           description: Experiments ordered newest first
@@ -35,7 +53,7 @@ paths:
             application/json:
               schema:
                 type: array
-                items: { $ref: "#/components/schemas/Experiment" }
+                items: { $ref: "#/components/schemas/ExperimentSummary" }
         "500": { $ref: "#/components/responses/InternalError" }
         "503": { $ref: "#/components/responses/ServiceUnavailable" }
         "405": { $ref: "#/components/responses/MethodNotAllowed" }
@@ -245,6 +263,58 @@ components:
         status: { type: string, enum: [ok, unavailable] }
         service: { type: string, const: control-api }
         persistence: { type: string, const: postgresql }
+    DeploymentReadiness:
+      type: object
+      additionalProperties: false
+      required: [checked_at_utc, status, modes, flower]
+      properties:
+        checked_at_utc: { type: string, format: date-time }
+        status: { type: string, enum: [ready, degraded] }
+        modes: { $ref: "#/components/schemas/DeploymentModeReadinessMap" }
+        flower: { $ref: "#/components/schemas/FlowerDeploymentReadiness" }
+    DeploymentModeReadinessMap:
+      type: object
+      additionalProperties: false
+      required: [local-research, flower-visible, flower-secaggplus]
+      properties:
+        local-research: { $ref: "#/components/schemas/DeploymentModeReadiness" }
+        flower-visible: { $ref: "#/components/schemas/DeploymentModeReadiness" }
+        flower-secaggplus: { $ref: "#/components/schemas/DeploymentModeReadiness" }
+    DeploymentModeReadiness:
+      type: object
+      additionalProperties: false
+      required: [ready, min_clients, max_clients, runnable_client_capacity, message]
+      properties:
+        ready: { type: boolean }
+        min_clients: { type: integer, minimum: 2 }
+        max_clients: { type: [integer, "null"], minimum: 2 }
+        runnable_client_capacity: { type: [integer, "null"], minimum: 0 }
+        message: { type: string, minLength: 1 }
+    FlowerDeploymentReadiness:
+      type: object
+      additionalProperties: false
+      required:
+        - isolation_mode
+        - provisioned_node_count
+        - online_node_count
+        - runnable_client_capacity
+        - issues
+      properties:
+        isolation_mode: { type: string, enum: [subprocess, process] }
+        provisioned_node_count: { type: [integer, "null"], minimum: 0 }
+        online_node_count: { type: [integer, "null"], minimum: 0 }
+        runnable_client_capacity: { type: [integer, "null"], minimum: 0 }
+        issues:
+          type: array
+          maxItems: 16
+          items: { $ref: "#/components/schemas/ReadinessIssue" }
+    ReadinessIssue:
+      type: object
+      additionalProperties: false
+      required: [code, message]
+      properties:
+        code: { type: string, pattern: "^[a-z][a-z0-9_]*$" }
+        message: { type: string, minLength: 1 }
     CreateExperiment:
       type: object
       additionalProperties: false
@@ -286,7 +356,7 @@ components:
     Experiment:
       type: object
       additionalProperties: false
-      required: [id, name, status, config, created_at_utc, updated_at_utc]
+      required: [id, name, status, config, failure, created_at_utc, updated_at_utc]
       properties:
         id:
           type: string
@@ -300,8 +370,71 @@ components:
           type: object
           additionalProperties: true
           description: Original validated public config; execution identifiers are excluded.
+        failure:
+          oneOf:
+            - $ref: "#/components/schemas/ExperimentFailure"
+            - type: "null"
         created_at_utc: { type: string, format: date-time }
         updated_at_utc: { type: string, format: date-time }
+      allOf:
+        - if:
+            properties: { status: { const: failed } }
+            required: [status]
+          then:
+            properties:
+              failure: { $ref: "#/components/schemas/ExperimentFailure" }
+          else:
+            properties:
+              failure: { type: "null" }
+    ExperimentFailure:
+      type: object
+      additionalProperties: false
+      required: [code, message, diagnostic]
+      properties:
+        code: { type: string, minLength: 1 }
+        message: { type: string, minLength: 1 }
+        diagnostic: { type: [string, "null"], minLength: 1, maxLength: 4096 }
+    ExperimentSummary:
+      type: object
+      additionalProperties: false
+      required: [id, name, status, config, failure, created_at_utc, updated_at_utc]
+      properties:
+        id:
+          type: string
+          format: uuid
+          pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        name: { type: string }
+        status:
+          type: string
+          enum: [draft, queued, running, completed, failed, stopped]
+        config:
+          type: object
+          additionalProperties: true
+          description: Original validated public config; execution identifiers are excluded.
+        failure:
+          oneOf:
+            - $ref: "#/components/schemas/ExperimentSummaryFailure"
+            - type: "null"
+        created_at_utc: { type: string, format: date-time }
+        updated_at_utc: { type: string, format: date-time }
+      allOf:
+        - if:
+            properties: { status: { const: failed } }
+            required: [status]
+          then:
+            properties:
+              failure: { $ref: "#/components/schemas/ExperimentSummaryFailure" }
+          else:
+            properties:
+              failure: { type: "null" }
+    ExperimentSummaryFailure:
+      type: object
+      additionalProperties: false
+      required: [code, message, diagnostic]
+      properties:
+        code: { type: string, minLength: 1 }
+        message: { type: string, minLength: 1 }
+        diagnostic: { type: "null" }
     RoundMetric:
       type: object
       additionalProperties: false

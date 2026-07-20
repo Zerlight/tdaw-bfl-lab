@@ -13,7 +13,9 @@ import { useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
-import { canStartExperiment } from "@/lib/api";
+import { ExperimentFailureAlert } from "@/components/shared/experiment-failure";
+import { useDeploymentReadiness } from "@/components/shared/use-deployment-readiness";
+import { experimentStartEligibility } from "@/lib/deployment-readiness";
 import { currentExperimentConfig } from "@/lib/types";
 import { ArtifactMetadataPanel } from "./artifact-metadata";
 import { ConfigSummary } from "./config-summary";
@@ -31,6 +33,9 @@ type DetailTab = "clients" | "overview" | "system";
 export function ExperimentDetail({ experimentId }: { experimentId: string }) {
   const detail = useExperimentDetail(experimentId);
   const [activeTab, setActiveTab] = useState<DetailTab>("overview");
+  const { data: readiness, error: readinessError } = useDeploymentReadiness(
+    detail.experiment?.status === "draft",
+  );
 
   if (!detail.experiment && !detail.experimentError) {
     return <ExperimentLoading />;
@@ -45,6 +50,12 @@ export function ExperimentDetail({ experimentId }: { experimentId: string }) {
   }
 
   const config = currentExperimentConfig(detail.experiment);
+  const startEligibility = experimentStartEligibility(
+    detail.experiment,
+    readiness,
+    readinessError,
+  );
+  const failure = detail.experiment.failure;
   const totalRounds = config?.training.rounds ?? detail.latestRound;
   const metrics = detail.metrics ?? [];
   const selectRound = (round: number) => {
@@ -57,12 +68,17 @@ export function ExperimentDetail({ experimentId }: { experimentId: string }) {
       <LifecycleHeader
         action={detail.action}
         actionError={detail.actionError}
-        canStart={canStartExperiment(detail.experiment)}
+        canStart={startEligibility.allowed}
         experiment={detail.experiment}
         onAction={(action) => void detail.runAction(action)}
         onRefresh={() => void detail.refreshAll()}
         refreshing={detail.refreshing}
+        startBlockReason={startEligibility.message}
       />
+
+      {detail.experiment.status === "failed" && failure ? (
+        <ExperimentFailureAlert failure={failure} />
+      ) : null}
 
       {detail.disconnected ? (
         <Alert variant="warning">

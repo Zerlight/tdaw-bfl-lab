@@ -37,13 +37,14 @@ After the mode-specific test gate passes, deploy through [`deploy/flower`](../..
 
 - Flower 1.32.1 images pinned by multi-architecture manifest digest;
 - one long-lived SuperLink with persistent state;
-- five explicit smoke SuperNodes matching the checked-in topology manifest;
+- 10 explicit authenticated SuperNodes matching the checked-in topology manifest;
+- a per-experiment active prefix of two to 10 logical clients for visible mode, or three to 10 for SecAgg+ (`client-00` through `client-(N-1)`), while the full fleet remains long-lived;
 - run-scoped ServerApp/ClientApp processes launched through SuperExec;
 - default Flower `subprocess` isolation on the SuperLink and every SuperNode;
 - an optional authenticated `process` condition with external server/client SuperExec containers and TLS/HMAC-protected AppIO links;
 - an authenticated out-of-band mapping from server-observed `Message.metadata.src_node_id` to the manifest partition and zero-padded logical ID.
 
-Flower 1.32.1's server-side node listing exposes node IDs and status, not `node-config`. For recorded runs, enable TLS and CLI-managed SuperNode authentication, register one unique P-384 public key per topology entry, persist the returned node ID as a decimal string, and start that entry's named service with the matching private key and `partition-id`. Do not infer this binding from a client reply, container identity, or startup order. Reject unknown, duplicate, or remapped source-node identities, and scope history by project `run_id` so long-lived nodes cannot carry trust across experiments.
+Flower 1.32.1's server-side node listing exposes node IDs and status, not `node-config`. For recorded runs, enable TLS and CLI-managed SuperNode authentication, register one unique P-384 public key per topology entry, persist the returned node ID as a decimal string, and start that entry's named service with the matching private key and `partition-id`. Do not infer this binding from a client reply, container identity, or startup order. Each physical node declares the fleet capacity of 10 partitions; the run configuration separately chooses an active prefix of `N` partitions. Messages are sent only to identities in that registered prefix, and replies from any other node remain invalid. Scope history by project `run_id` so long-lived nodes cannot carry trust across experiments.
 
 Do not restart client infrastructure between rounds. Report one-time image build, container startup, and federation readiness separately; keep Flower submission and SuperExec app-process launch in end-to-end orchestration timing. Only the Rust control API receives PostgreSQL credentials and writes run-registry entries. In the default profile, the SuperLink mounts the registry and artifact root for its colocated SuperExec; in the process condition, only the server SuperExec receives those mounts. The ServerApp consumes only the explicit absolute artifact path assigned by its registry entry. SuperNodes never receive application-data mounts; client SuperExecs receive only the read-only MNIST cache. Their visible-mode response contains a model delta, sample count, and bounded metrics; their secure-mode response contains a locally trained model and sample count protected by SecAgg+, with no client metric payload.
 

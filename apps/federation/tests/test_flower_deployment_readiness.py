@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from tdaw_fl.flower.deployment_compose_policy import NUM_PARTITIONS
 from tdaw_fl.flower.deployment_readiness import (
     DeploymentReadinessError,
     validate_deployment_readiness,
@@ -56,19 +57,19 @@ def readiness_inputs(tmp_path: Path) -> ReadinessInputs:
             "partition_id": index,
             "compose_service": f"supernode-{index:02d}",
         }
-        for index in range(5)
+        for index in range(NUM_PARTITIONS)
     ]
     topology = {
         "schema_version": "1.0.0",
         "mode": "flower-visible",
         "flower_version": "1.32.1",
         "isolation": "subprocess",
-        "num_partitions": 5,
+        "num_partitions": NUM_PARTITIONS,
         "nodes": topology_nodes,
     }
 
     mapped_nodes = []
-    for index in range(5):
+    for index in range(NUM_PARTITIONS):
         service = f"supernode-{index:02d}"
         public_key = f"public-key-{index}".encode()
         (public_key_dir / f"{service}.pub").write_bytes(public_key)
@@ -429,13 +430,13 @@ def _valid_compose() -> dict[str, Any]:
             ],
         }
     }
-    for index in range(5):
+    for index in range(NUM_PARTITIONS):
         service = f"supernode-{index:02d}"
         services[service] = {
             "image": "tdaw/flower-supernode:1.32.1",
             "command": [
                 "--superlink=superlink:9092",
-                f"--node-config=partition-id={index} num-partitions=5",
+                f"--node-config=partition-id={index} num-partitions={NUM_PARTITIONS}",
                 "--isolation=subprocess",
                 "--health-server-address=0.0.0.0:8080",
                 "--root-certificates=/run/secrets/flower-ca",
@@ -528,12 +529,12 @@ def _valid_process_compose() -> dict[str, Any]:
         ],
     }
 
-    for index in range(5):
+    for index in range(NUM_PARTITIONS):
         supernode_name = f"supernode-{index:02d}"
         supernode = services[supernode_name]
         supernode["command"] = [
             "--superlink=superlink:9092",
-            f"--node-config=partition-id={index} num-partitions=5",
+            f"--node-config=partition-id={index} num-partitions={NUM_PARTITIONS}",
             "--isolation=process",
             "--clientappio-api-address=0.0.0.0:9094",
             "--health-server-address=0.0.0.0:8080",

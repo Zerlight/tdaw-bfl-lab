@@ -13,6 +13,9 @@ use uuid::Uuid;
 
 static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
 
+/// Maximum persisted and API-exposed failure diagnostic length.
+pub const MAX_FAILURE_DIAGNOSTIC_CHARS: usize = 4_096;
+
 /// A persisted experiment lifecycle status.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -213,6 +216,8 @@ pub enum TerminalOutcome {
         code: String,
         /// A human-readable failure explanation.
         message: String,
+        /// A bounded diagnostic excerpt extracted from trusted run artifacts or a boundary error.
+        diagnostic: Option<String>,
     },
     /// Execution stopped after an explicit stop request.
     Stopped,
@@ -249,6 +254,8 @@ pub struct ExperimentRecord {
     pub failure_code: Option<String>,
     /// Human-readable detail for failed experiments.
     pub failure_message: Option<String>,
+    /// Bounded diagnostic excerpt for failed experiments.
+    pub failure_diagnostic: Option<String>,
     /// Compare-and-set revision for lifecycle mutations.
     pub lifecycle_revision: i64,
     /// Row creation time in UTC.
@@ -573,15 +580,20 @@ impl PostgresStore {
         outcome: TerminalOutcome,
         process_exit: Option<ProcessExit>,
     ) -> Result<ExperimentRecord, StoreError> {
-        let (status, failure_code, failure_message) = terminal_fields(outcome)?;
+        let TerminalFields {
+            status,
+            failure_code,
+            failure_message,
+            failure_diagnostic,
+        } = terminal_fields(outcome)?;
         let (exit_code, exit_signal, exit_observed) = match process_exit {
             Some(exit) => (exit.exit_code, exit.exit_signal, true),
             None => (None, None, false),
         };
         let row = sqlx::query_as::<_, ExperimentRow>(
             "UPDATE experiments SET status = $3, exit_code = $4, exit_signal = $5, \
-             failure_code = $6, failure_message = $7, \
-             process_exited_at_utc = CASE WHEN $8 THEN clock_timestamp() ELSE NULL END, \
+             failure_code = $6, failure_message = $7, failure_diagnostic = $8, \
+             process_exited_at_utc = CASE WHEN $9 THEN clock_timestamp() ELSE NULL END, \
              finished_at_utc = clock_timestamp(), updated_at_utc = clock_timestamp(), \
              lifecycle_revision = lifecycle_revision + 1 \
              WHERE id = $1 AND lifecycle_revision = $2 \
@@ -597,6 +609,7 @@ impl PostgresStore {
         .bind(exit_signal)
         .bind(failure_code)
         .bind(failure_message)
+        .bind(failure_diagnostic)
         .bind(exit_observed)
         .fetch_optional(&self.pool)
         .await?;
@@ -682,6 +695,7 @@ struct ExperimentRow {
     exit_signal: Option<i32>,
     failure_code: Option<String>,
     failure_message: Option<String>,
+    failure_diagnostic: Option<String>,
     lifecycle_revision: i64,
     created_at_utc: DateTime<Utc>,
     updated_at_utc: DateTime<Utc>,
@@ -741,6 +755,7 @@ impl TryFrom<ExperimentRow> for ExperimentRecord {
             exit_signal: row.exit_signal,
             failure_code: row.failure_code,
             failure_message: row.failure_message,
+            failure_diagnostic: row.failure_diagnostic,
             lifecycle_revision: row.lifecycle_revision,
             created_at_utc: row.created_at_utc,
             updated_at_utc: row.updated_at_utc,
@@ -786,18 +801,49 @@ fn validate_artifact_path(path: &Path) -> Result<&str, StoreError> {
     })
 }
 
-fn terminal_fields(
-    outcome: TerminalOutcome,
-) -> Result<(ExperimentStatus, Option<String>, Option<String>), StoreError> {
+struct TerminalFields {
+    status: ExperimentStatus,
+    failure_code: Option<String>,
+    failure_message: Option<String>,
+    failure_diagnostic: Option<String>,
+}
+
+fn terminal_fields(outcome: TerminalOutcome) -> Result<TerminalFields, StoreError> {
     match outcome {
-        TerminalOutcome::Completed => Ok((ExperimentStatus::Completed, None, None)),
-        TerminalOutcome::Stopped => Ok((ExperimentStatus::Stopped, None, None)),
-        TerminalOutcome::Failed { code, message } if !code.is_empty() && !message.is_empty() => {
-            Ok((ExperimentStatus::Failed, Some(code), Some(message)))
+        TerminalOutcome::Completed => Ok(TerminalFields {
+            status: ExperimentStatus::Completed,
+            failure_code: None,
+            failure_message: None,
+            failure_diagnostic: None,
+        }),
+        TerminalOutcome::Stopped => Ok(TerminalFields {
+            status: ExperimentStatus::Stopped,
+            failure_code: None,
+            failure_message: None,
+            failure_diagnostic: None,
+        }),
+        TerminalOutcome::Failed {
+            code,
+            message,
+            diagnostic,
+        } if !code.is_empty()
+            && !message.is_empty()
+            && diagnostic.as_ref().is_none_or(|value| {
+                !value.is_empty() && value.chars().count() <= MAX_FAILURE_DIAGNOSTIC_CHARS
+            }) =>
+        {
+            Ok(TerminalFields {
+                status: ExperimentStatus::Failed,
+                failure_code: Some(code),
+                failure_message: Some(message),
+                failure_diagnostic: diagnostic,
+            })
         }
         TerminalOutcome::Failed { .. } => Err(StoreError::InvalidInput {
             field: "failure",
-            message: "code and message must be non-empty".to_owned(),
+            message: format!(
+                "code/message must be non-empty and diagnostic must contain 1..={MAX_FAILURE_DIAGNOSTIC_CHARS} characters"
+            ),
         }),
     }
 }

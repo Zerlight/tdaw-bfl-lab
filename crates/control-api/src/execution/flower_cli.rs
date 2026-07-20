@@ -10,10 +10,12 @@ use tokio::process::Command;
 use tokio::time::timeout;
 
 use super::{
-    FlowerBoundaryError, FlowerBoundaryFuture, FlowerRunBoundary, FlowerRunId, FlowerRunOutcome,
-    FlowerRunStatus, FlowerSubmitRequest, bounded_lossy, configure_sanitized_environment,
-    duration_ms,
+    FlowerBoundaryError, FlowerBoundaryFuture, FlowerNode, FlowerRunBoundary, FlowerRunId,
+    FlowerRunOutcome, FlowerRunStatus, FlowerSubmitRequest, bounded_lossy,
+    configure_sanitized_environment, duration_ms,
 };
+
+const READINESS_COMMAND_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Trusted Flower CLI connection settings for an already-running SuperLink.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -127,10 +129,38 @@ impl FlowerCliClient {
         parse_flower_status(&output, run_id)
     }
 
+    async fn list_nodes_cli(&self) -> Result<Vec<FlowerNode>, FlowerBoundaryError> {
+        let arguments = vec![
+            OsString::from("supernode"),
+            OsString::from("list"),
+            self.program.superlink.clone(),
+            OsString::from("--format"),
+            OsString::from("json"),
+        ];
+        let output = self
+            .run_command_with_timeout("supernode list", &arguments, self.readiness_timeout())
+            .await?;
+        parse_flower_nodes(&output)
+    }
+
+    fn readiness_timeout(&self) -> Duration {
+        self.command_timeout.min(READINESS_COMMAND_TIMEOUT)
+    }
+
     async fn run_command(
         &self,
         operation: &'static str,
         arguments: &[OsString],
+    ) -> Result<Vec<u8>, FlowerBoundaryError> {
+        self.run_command_with_timeout(operation, arguments, self.command_timeout)
+            .await
+    }
+
+    async fn run_command_with_timeout(
+        &self,
+        operation: &'static str,
+        arguments: &[OsString],
+        command_timeout: Duration,
     ) -> Result<Vec<u8>, FlowerBoundaryError> {
         let mut command = Command::new(&self.program.executable);
         command
@@ -139,10 +169,10 @@ impl FlowerCliClient {
             .kill_on_drop(true);
         configure_sanitized_environment(&mut command, Some(&self.program.flwr_home))
             .map_err(FlowerBoundaryError::Environment)?;
-        let output = timeout(self.command_timeout, command.output())
+        let output = timeout(command_timeout, command.output())
             .await
             .map_err(|_| {
-                FlowerBoundaryError::CommandTimedOut(operation, duration_ms(self.command_timeout))
+                FlowerBoundaryError::CommandTimedOut(operation, duration_ms(command_timeout))
             })?
             .map_err(|source| FlowerBoundaryError::CommandSpawn(operation, source))?;
         if !output.status.success() {
@@ -171,6 +201,10 @@ impl FlowerRunBoundary for FlowerCliClient {
     fn status<'a>(&'a self, run_id: FlowerRunId) -> FlowerBoundaryFuture<'a, FlowerRunStatus> {
         Box::pin(self.status_cli(run_id))
     }
+
+    fn list_nodes(&self) -> FlowerBoundaryFuture<'_, Vec<FlowerNode>> {
+        Box::pin(self.list_nodes_cli())
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -190,6 +224,19 @@ struct FlowerCliListResponse {
 struct FlowerCliRun {
     #[serde(rename = "run-id")]
     run_id: String,
+    status: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct FlowerCliNodeListResponse {
+    success: bool,
+    nodes: Vec<FlowerCliNode>,
+}
+
+#[derive(Debug, Deserialize)]
+struct FlowerCliNode {
+    #[serde(rename = "node-id")]
+    node_id: String,
     status: String,
 }
 
@@ -216,9 +263,52 @@ fn parse_flower_status(
     }
 }
 
+fn parse_flower_nodes(output: &[u8]) -> Result<Vec<FlowerNode>, FlowerBoundaryError> {
+    let response: FlowerCliNodeListResponse = serde_json::from_slice(output)
+        .map_err(|source| FlowerBoundaryError::InvalidCliResponse("supernode list", source))?;
+    if !response.success {
+        return Err(FlowerBoundaryError::Rejected("supernode list"));
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    let mut nodes = Vec::with_capacity(response.nodes.len());
+    for node in response.nodes {
+        let node_id = node
+            .node_id
+            .parse::<u64>()
+            .map_err(|_| FlowerBoundaryError::MalformedNodeId)?;
+        if node_id.to_string() != node.node_id {
+            return Err(FlowerBoundaryError::MalformedNodeId);
+        }
+        if !seen.insert(node_id) {
+            return Err(FlowerBoundaryError::DuplicateNodeId(node_id));
+        }
+        nodes.push(FlowerNode::new(node_id, node.status == "online"));
+    }
+    Ok(nodes)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn cli_with_timeout(command_timeout: Duration) -> FlowerCliClient {
+        FlowerCliClient::new(
+            FlowerCliProgram::new("flwr", ".", "local", ".flwr").expect("valid test program"),
+            command_timeout,
+        )
+    }
+
+    #[test]
+    fn readiness_timeout_is_short_without_lengthening_command_deadlines() {
+        assert_eq!(
+            cli_with_timeout(Duration::from_secs(120)).readiness_timeout(),
+            Duration::from_secs(5)
+        );
+        assert_eq!(
+            cli_with_timeout(Duration::from_secs(2)).readiness_timeout(),
+            Duration::from_secs(2)
+        );
+    }
 
     #[test]
     fn parses_exact_flower_1_32_status_vocabulary() {
@@ -254,6 +344,33 @@ mod tests {
         assert!(matches!(
             parse_flower_status(unknown, run_id),
             Err(FlowerBoundaryError::UnknownStatus(status)) if status == "queued"
+        ));
+    }
+
+    #[test]
+    fn parses_bounded_supernode_readiness_fields() {
+        let output = br#"{
+            "success": true,
+            "nodes": [
+                {"node-id":"9001","status":"online","owner-name":"none"},
+                {"node-id":"9002","status":"offline","owner-name":"none"}
+            ]
+        }"#;
+
+        assert_eq!(
+            parse_flower_nodes(output).expect("valid node listing"),
+            vec![FlowerNode::new(9001, true), FlowerNode::new(9002, false)]
+        );
+        let duplicate = br#"{
+            "success": true,
+            "nodes": [
+                {"node-id":"9","status":"online"},
+                {"node-id":"9","status":"online"}
+            ]
+        }"#;
+        assert!(matches!(
+            parse_flower_nodes(duplicate),
+            Err(FlowerBoundaryError::DuplicateNodeId(9))
         ));
     }
 }

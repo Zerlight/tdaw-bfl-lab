@@ -69,11 +69,11 @@ def _request(config: ExperimentConfig, *, enforce_node_config: bool = True) -> M
     )
 
 
-def _context(*, partition_id: int) -> Context:
+def _context(*, partition_id: int, num_partitions: int = 2) -> Context:
     return Context(
         run_id=1,
         node_id=41,
-        node_config={PARTITION_ID_KEY: partition_id, NUM_PARTITIONS_KEY: 2},
+        node_config={PARTITION_ID_KEY: partition_id, NUM_PARTITIONS_KEY: num_partitions},
         state=RecordDict(),
         run_config={},
     )
@@ -102,7 +102,7 @@ def test_client_uses_shared_training_and_returns_only_delta_and_numeric_metrics(
         ),
     )
 
-    reply = train(_request(config), _context(partition_id=0))
+    reply = train(_request(config), _context(partition_id=0, num_partitions=10))
 
     assert reply.metadata.src_node_id == 41
     np.testing.assert_array_equal(reply.content[ARRAYS_KEY].to_numpy_ndarrays()[0], expected_delta)
@@ -128,3 +128,8 @@ def test_client_safe_config_omits_server_aggregation_policy() -> None:
 def test_client_rejects_server_assignment_that_mismatches_supernode_config() -> None:
     with pytest.raises(ValueError, match="does not match this SuperNode partition-id"):
         train(_request(_config()), _context(partition_id=1))
+
+
+def test_client_rejects_an_experiment_larger_than_the_node_capacity() -> None:
+    with pytest.raises(ValueError, match="exceed this SuperNode deployment capacity"):
+        train(_request(_config()), _context(partition_id=0, num_partitions=1))

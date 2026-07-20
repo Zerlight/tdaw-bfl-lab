@@ -107,6 +107,26 @@ impl LocalRunnerProgram {
             artifact_directory,
         })
     }
+
+    /// Rechecks that the configured runner remains an executable filesystem entry.
+    pub fn ensure_available(&self) -> Result<(), LocalExecutionError> {
+        let path = PathBuf::from(&self.executable);
+        let metadata = fs::metadata(&path).map_err(|source| {
+            LocalExecutionError::Filesystem("inspect local runner executable", path.clone(), source)
+        })?;
+        if !metadata.is_file() {
+            return Err(LocalExecutionError::InvalidExecutable(path));
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+
+            if metadata.permissions().mode() & 0o111 == 0 {
+                return Err(LocalExecutionError::InvalidExecutable(path));
+            }
+        }
+        Ok(())
+    }
 }
 
 /// Run-specific values allowed to cross the local runner boundary.
@@ -266,6 +286,9 @@ pub enum LocalExecutionError {
     /// The runner executable was not an absolute path.
     #[error("local runner executable must be an absolute path: {0}")]
     RelativeExecutable(PathBuf),
+    /// The resolved runner path no longer names a regular file.
+    #[error("local runner executable is not a regular file: {0}")]
+    InvalidExecutable(PathBuf),
     /// A required inherited environment value was unavailable.
     #[error("required runner environment variable {0} is not set")]
     MissingEnvironment(&'static str),
@@ -456,6 +479,33 @@ pub trait FlowerRunBoundary: Send + Sync {
 
     /// Returns the current status without changing federation state.
     fn status<'a>(&'a self, run_id: FlowerRunId) -> FlowerBoundaryFuture<'a, FlowerRunStatus>;
+
+    /// Lists the SuperNodes currently reported by the configured SuperLink.
+    fn list_nodes(&self) -> FlowerBoundaryFuture<'_, Vec<FlowerNode>>;
+}
+
+/// One SuperNode reported by Flower's authenticated control boundary.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct FlowerNode {
+    node_id: u64,
+    online: bool,
+}
+
+impl FlowerNode {
+    /// Creates one observed SuperNode state.
+    pub const fn new(node_id: u64, online: bool) -> Self {
+        Self { node_id, online }
+    }
+
+    /// Returns Flower's unsigned transport node identifier.
+    pub const fn node_id(self) -> u64 {
+        self.node_id
+    }
+
+    /// Returns whether Flower reports this node as online.
+    pub const fn is_online(self) -> bool {
+        self.online
+    }
 }
 
 /// Deterministic, process-free Flower boundary for lifecycle tests.
@@ -471,6 +521,7 @@ struct InMemoryFlowerState {
     cancellation_attempts: Vec<FlowerRunId>,
     cancellations: BTreeSet<FlowerRunId>,
     statuses: BTreeMap<FlowerRunId, FlowerRunStatus>,
+    nodes: Vec<FlowerNode>,
     fail_next_cancellation: bool,
 }
 
@@ -484,6 +535,7 @@ impl InMemoryFlowerBoundary {
                 cancellation_attempts: Vec::new(),
                 cancellations: BTreeSet::new(),
                 statuses: BTreeMap::new(),
+                nodes: Vec::new(),
                 fail_next_cancellation: false,
             })),
         }
@@ -526,6 +578,11 @@ impl InMemoryFlowerBoundary {
     /// Makes the next cancellation fail without changing the stub run status.
     pub async fn fail_next_cancellation(&self) {
         self.state.lock().await.fail_next_cancellation = true;
+    }
+
+    /// Replaces the deterministic live-node listing used by readiness tests.
+    pub async fn set_nodes(&self, nodes: Vec<FlowerNode>) {
+        self.state.lock().await.nodes = nodes;
     }
 }
 
@@ -586,6 +643,10 @@ impl FlowerRunBoundary for InMemoryFlowerBoundary {
                 .ok_or(FlowerBoundaryError::UnknownStubRun(run_id))
         })
     }
+
+    fn list_nodes(&self) -> FlowerBoundaryFuture<'_, Vec<FlowerNode>> {
+        Box::pin(async move { Ok(self.state.lock().await.nodes.clone()) })
+    }
 }
 
 /// Recorded calls from [`InMemoryFlowerBoundary`].
@@ -643,6 +704,12 @@ pub enum FlowerBoundaryError {
     /// Flower returned a run ID outside the unsigned integer contract.
     #[error("Flower submission response contained a malformed run-id")]
     MalformedRunId,
+    /// Flower returned a SuperNode ID outside the canonical unsigned integer contract.
+    #[error("Flower SuperNode response contained a malformed node-id")]
+    MalformedNodeId,
+    /// Flower returned the same SuperNode transport identity more than once.
+    #[error("Flower SuperNode response contained duplicate node-id {0}")]
+    DuplicateNodeId(u64),
     /// The deterministic stub exhausted its ID range.
     #[error("in-memory Flower run ID space exhausted")]
     RunIdExhausted,

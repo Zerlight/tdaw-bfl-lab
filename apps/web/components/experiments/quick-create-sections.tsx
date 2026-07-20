@@ -35,6 +35,7 @@ export function QuickCreateSections({
   control,
   errors,
   maliciousFraction,
+  maxClients,
   partition,
   register,
   rho,
@@ -49,6 +50,7 @@ export function QuickCreateSections({
   control: Control<ExperimentFormValues>;
   errors: FieldErrors<ExperimentFormValues>;
   maliciousFraction: number | undefined;
+  maxClients: number | undefined;
   partition: ExperimentFormValues["partition"] | undefined;
   register: UseFormRegister<ExperimentFormValues>;
   rho: number | undefined;
@@ -89,11 +91,14 @@ export function QuickCreateSections({
             <NumericField
               description={
                 aggregateOnly
-                  ? "SecAgg+ requires at least three logical clients."
-                  : undefined
+                  ? `SecAgg+ requires at least three logical clients${maxClients ? ` and supports at most ${maxClients}` : ""}.`
+                  : maxClients
+                    ? `The authenticated Flower fleet supports up to ${maxClients} logical clients.`
+                    : undefined
               }
               errors={errors}
               label="Logical clients"
+              max={maxClients}
               min={aggregateOnly ? 3 : 2}
               name="clients"
               register={register}

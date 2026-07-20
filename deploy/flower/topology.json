@@ -3,7 +3,7 @@
   "mode": "flower-visible",
   "flower_version": "1.32.1",
   "isolation": "subprocess",
-  "num_partitions": 5,
+  "num_partitions": 10,
   "nodes": [
     {
       "logical_client_id": "client-00",
@@ -29,6 +29,31 @@
       "logical_client_id": "client-04",
       "partition_id": 4,
       "compose_service": "supernode-04"
+    },
+    {
+      "logical_client_id": "client-05",
+      "partition_id": 5,
+      "compose_service": "supernode-05"
+    },
+    {
+      "logical_client_id": "client-06",
+      "partition_id": 6,
+      "compose_service": "supernode-06"
+    },
+    {
+      "logical_client_id": "client-07",
+      "partition_id": 7,
+      "compose_service": "supernode-07"
+    },
+    {
+      "logical_client_id": "client-08",
+      "partition_id": 8,
+      "compose_service": "supernode-08"
+    },
+    {
+      "logical_client_id": "client-09",
+      "partition_id": 9,
+      "compose_service": "supernode-09"
     }
   ]
 }

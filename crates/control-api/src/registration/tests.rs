@@ -5,6 +5,31 @@ use tempfile::TempDir;
 
 use super::*;
 
+fn write_transport_map(path: &Path, isolation_mode: FlowerIsolationMode) {
+    let nodes = (0..FLOWER_FLEET_CAPACITY)
+        .map(|partition_id| {
+            json!({
+                "client_id": format!("client-{partition_id:02}"),
+                "partition_id": partition_id,
+                "compose_service": format!("supernode-{partition_id:02}"),
+                "observed_node_id": (9001 + partition_id).to_string(),
+                "auth_public_key_sha256": format!("{partition_id:064x}")
+            })
+        })
+        .collect::<Vec<_>>();
+    fs::write(
+        path,
+        serde_json::to_vec(&json!({
+            "schema_version": "1.0.0",
+            "topology_manifest": isolation_mode.topology_manifest(),
+            "flower_version": "1.32.1",
+            "nodes": nodes,
+        }))
+        .expect("serialize map"),
+    )
+    .expect("write map");
+}
+
 fn write_evidence(
     path: &Path,
     map: &Path,
@@ -106,34 +131,14 @@ fn materializes_only_server_owned_artifact_path_and_manifest_identities() {
     let registry = temp.path().join("registry");
     fs::create_dir(&registry).expect("registry directory");
     let map = temp.path().join("transport.json");
-    fs::write(
-        &map,
-        serde_json::to_vec(&json!({
-            "schema_version": "1.0.0",
-            "topology_manifest": "deploy/flower/topology.process.json",
-            "flower_version": "1.32.1",
-            "nodes": [
-                {
-                    "client_id": "client-00",
-                    "partition_id": 0,
-                    "compose_service": "supernode-00",
-                    "observed_node_id": "9001",
-                    "auth_public_key_sha256": "a".repeat(64)
-                },
-                {
-                    "client_id": "client-01",
-                    "partition_id": 1,
-                    "compose_service": "supernode-01",
-                    "observed_node_id": "9002",
-                    "auth_public_key_sha256": "b".repeat(64)
-                }
-            ]
-        }))
-        .expect("serialize map"),
-    )
-    .expect("write map");
+    write_transport_map(&map, FlowerIsolationMode::Process);
     let evidence = temp.path().join("deployment-evidence.json");
-    write_evidence(&evidence, &map, FlowerIsolationMode::Process, 2);
+    write_evidence(
+        &evidence,
+        &map,
+        FlowerIsolationMode::Process,
+        FLOWER_FLEET_CAPACITY,
+    );
     let writer = FlowerRegistrationWriter::new(FlowerRegistrationSettings {
         registry_directory: registry,
         transport_map_path: map,
@@ -144,6 +149,9 @@ fn materializes_only_server_owned_artifact_path_and_manifest_identities() {
     })
     .expect("registration writer");
     let run_id = Uuid::new_v4();
+    let fleet = writer.inspect_fleet().expect("inspect full fleet");
+    assert_eq!(fleet.provisioned_node_count(), FLOWER_FLEET_CAPACITY);
+    assert_eq!(fleet.node_ids_by_partition()[..3], [9001, 9002, 9003]);
     let forbidden = writer
         .materialize(
             run_id,
@@ -160,9 +168,14 @@ fn materializes_only_server_owned_artifact_path_and_manifest_identities() {
 
     assert_eq!(value["artifact_path"], format!("/app/artifacts/{run_id}"));
     assert_eq!(value["nodes"][0]["client_id"], "client-00");
+    assert_eq!(value["nodes"].as_array().expect("nodes").len(), 2);
     assert_eq!(value["deployment"]["isolation_mode"], "process");
     assert_eq!(value["deployment"]["node_count"], 2);
-    assert_eq!(value["deployment"]["evidence"]["service_count"], 6);
+    assert_eq!(
+        value["deployment"]["evidence"]["node_count"],
+        FLOWER_FLEET_CAPACITY
+    );
+    assert_eq!(value["deployment"]["evidence"]["service_count"], 22);
     assert_eq!(
         value["deployment"]["evidence"]["measurements_ms"]["image_build"],
         100.0
@@ -195,25 +208,14 @@ fn rejects_an_isolation_mode_and_topology_manifest_mismatch() {
     let registry = temp.path().join("registry");
     fs::create_dir(&registry).expect("registry directory");
     let map = temp.path().join("transport.json");
-    fs::write(
-        &map,
-        serde_json::to_vec(&json!({
-            "schema_version": "1.0.0",
-            "topology_manifest": "deploy/flower/topology.json",
-            "flower_version": "1.32.1",
-            "nodes": [{
-                "client_id": "client-00",
-                "partition_id": 0,
-                "compose_service": "supernode-00",
-                "observed_node_id": "9001",
-                "auth_public_key_sha256": "a".repeat(64)
-            }]
-        }))
-        .expect("serialize map"),
-    )
-    .expect("write map");
+    write_transport_map(&map, FlowerIsolationMode::Subprocess);
     let evidence = temp.path().join("deployment-evidence.json");
-    write_evidence(&evidence, &map, FlowerIsolationMode::Process, 1);
+    write_evidence(
+        &evidence,
+        &map,
+        FlowerIsolationMode::Process,
+        FLOWER_FLEET_CAPACITY,
+    );
     let writer = FlowerRegistrationWriter::new(FlowerRegistrationSettings {
         registry_directory: registry,
         transport_map_path: map,
@@ -240,25 +242,14 @@ fn rejects_deployment_evidence_for_a_different_transport_map() {
     let registry = temp.path().join("registry");
     fs::create_dir(&registry).expect("registry directory");
     let map = temp.path().join("transport.json");
-    fs::write(
-        &map,
-        serde_json::to_vec(&json!({
-            "schema_version": "1.0.0",
-            "topology_manifest": "deploy/flower/topology.json",
-            "flower_version": "1.32.1",
-            "nodes": [{
-                "client_id": "client-00",
-                "partition_id": 0,
-                "compose_service": "supernode-00",
-                "observed_node_id": "9001",
-                "auth_public_key_sha256": "a".repeat(64)
-            }]
-        }))
-        .expect("serialize map"),
-    )
-    .expect("write map");
+    write_transport_map(&map, FlowerIsolationMode::Subprocess);
     let evidence = temp.path().join("deployment-evidence.json");
-    write_evidence(&evidence, &map, FlowerIsolationMode::Subprocess, 1);
+    write_evidence(
+        &evidence,
+        &map,
+        FlowerIsolationMode::Subprocess,
+        FLOWER_FLEET_CAPACITY,
+    );
     fs::write(
         &map,
         [fs::read(&map).expect("map"), b"\n".to_vec()].concat(),

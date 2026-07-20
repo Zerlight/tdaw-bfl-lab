@@ -24,6 +24,7 @@ def _load_script_modules() -> tuple[ModuleType, ModuleType]:
 
 IDENTITY_MAP, PROVISIONING = _load_script_modules()
 NODE_NAMES = PROVISIONING.NODE_NAMES
+NODE_COUNT = PROVISIONING.NODE_COUNT
 PROCESS_TOPOLOGY_MANIFEST = IDENTITY_MAP.PROCESS_TOPOLOGY_MANIFEST
 SUPEREXEC_SECRET_NAMES = PROVISIONING.SUPEREXEC_SECRET_NAMES
 ProvisioningError = PROVISIONING.ProvisioningError
@@ -41,26 +42,27 @@ def _topology() -> dict[str, object]:
         "mode": "flower-visible",
         "flower_version": "1.32.1",
         "isolation": "subprocess",
-        "num_partitions": 5,
+        "num_partitions": NODE_COUNT,
         "nodes": [
             {
                 "logical_client_id": f"client-{index:02d}",
                 "partition_id": index,
                 "compose_service": f"supernode-{index:02d}",
             }
-            for index in range(5)
+            for index in range(NODE_COUNT)
         ],
     }
 
 
 def _registrations() -> dict[str, dict[str, object]]:
     return {
-        f"client-{index:02d}": {"success": True, "node-id": 10_001 + index} for index in range(5)
+        f"client-{index:02d}": {"success": True, "node-id": 10_001 + index}
+        for index in range(NODE_COUNT)
     }
 
 
 def _public_keys() -> dict[str, bytes]:
-    return {f"supernode-{index:02d}": f"public-key-{index}".encode() for index in range(5)}
+    return {f"supernode-{index:02d}": f"public-key-{index}".encode() for index in range(NODE_COUNT)}
 
 
 def test_build_transport_map_uses_decimal_ids_and_exact_public_key_bytes() -> None:
@@ -79,7 +81,7 @@ def test_build_transport_map_uses_decimal_ids_and_exact_public_key_bytes() -> No
                 public_keys[f"supernode-{index:02d}"]
             ).hexdigest(),
         }
-        for index in range(5)
+        for index in range(NODE_COUNT)
     ]
 
 
@@ -221,7 +223,8 @@ def test_local_config_uses_isolated_tls_connection(tmp_path: Path) -> None:
 def test_credential_inventory_covers_process_profile_boundaries() -> None:
     filenames = set(credential_filenames())
 
-    assert len(SUPEREXEC_SECRET_NAMES) == 6
+    assert len(NODE_NAMES) == 10
+    assert len(SUPEREXEC_SECRET_NAMES) == 11
     assert set(SUPEREXEC_SECRET_NAMES) <= filenames
     for node in NODE_NAMES:
         assert {

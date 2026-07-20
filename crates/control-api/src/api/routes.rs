@@ -27,6 +27,7 @@ const MAX_QUERY_OFFSET: usize = 1_000_000;
 pub fn build_router(control: ControlPlane) -> Router {
     Router::new()
         .route("/healthz", get(health))
+        .route("/api/v1/deployment-readiness", get(deployment_readiness))
         .route(
             "/api/v1/experiments",
             get(list_experiments).post(create_experiment),
@@ -43,6 +44,12 @@ pub fn build_router(control: ControlPlane) -> Router {
         .layer(DefaultBodyLimit::max(512 * 1024))
         .layer(TraceLayer::new_for_http())
         .with_state(control)
+}
+
+async fn deployment_readiness(
+    State(control): State<ControlPlane>,
+) -> Json<super::readiness::DeploymentReadiness> {
+    Json(control.deployment_readiness().await)
 }
 
 #[derive(Debug, Serialize)]
@@ -101,17 +108,49 @@ struct ExperimentResponse {
     name: String,
     status: ExperimentStatus,
     config: Value,
+    failure: Option<ExperimentFailureResponse>,
     created_at_utc: DateTime<Utc>,
     updated_at_utc: DateTime<Utc>,
 }
 
+#[derive(Debug, Serialize)]
+struct ExperimentFailureResponse {
+    code: String,
+    message: String,
+    diagnostic: Option<String>,
+}
+
 impl From<ExperimentRecord> for ExperimentResponse {
     fn from(record: ExperimentRecord) -> Self {
+        Self::from_record(record, true)
+    }
+}
+
+impl ExperimentResponse {
+    fn summary(record: ExperimentRecord) -> Self {
+        Self::from_record(record, false)
+    }
+
+    fn from_record(record: ExperimentRecord, include_diagnostic: bool) -> Self {
+        let failure = match (
+            record.failure_code,
+            record.failure_message,
+            record.failure_diagnostic,
+        ) {
+            (Some(code), Some(message), diagnostic) => Some(ExperimentFailureResponse {
+                code,
+                message,
+                diagnostic: include_diagnostic.then_some(diagnostic).flatten(),
+            }),
+            (None, None, None) => None,
+            _ => unreachable!("the PostgreSQL lifecycle contract keeps failure fields atomic"),
+        };
         Self {
             id: record.id,
             name: record.name,
             status: record.status,
             config: record.config,
+            failure,
             created_at_utc: record.created_at_utc,
             updated_at_utc: record.updated_at_utc,
         }
@@ -122,7 +161,12 @@ async fn list_experiments(
     State(control): State<ControlPlane>,
 ) -> Result<Json<Vec<ExperimentResponse>>, ApiError> {
     let records = control.store.list().await.map_err(ApiError::from_store)?;
-    Ok(Json(records.into_iter().map(Into::into).collect()))
+    Ok(Json(
+        records
+            .into_iter()
+            .map(ExperimentResponse::summary)
+            .collect(),
+    ))
 }
 
 async fn create_experiment(

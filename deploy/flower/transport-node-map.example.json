@@ -37,6 +37,41 @@
       "compose_service": "supernode-04",
       "observed_node_id": "replace-with-decimal-u64",
       "auth_public_key_sha256": "replace-with-sha256-hex"
+    },
+    {
+      "client_id": "client-05",
+      "partition_id": 5,
+      "compose_service": "supernode-05",
+      "observed_node_id": "replace-with-decimal-u64",
+      "auth_public_key_sha256": "replace-with-sha256-hex"
+    },
+    {
+      "client_id": "client-06",
+      "partition_id": 6,
+      "compose_service": "supernode-06",
+      "observed_node_id": "replace-with-decimal-u64",
+      "auth_public_key_sha256": "replace-with-sha256-hex"
+    },
+    {
+      "client_id": "client-07",
+      "partition_id": 7,
+      "compose_service": "supernode-07",
+      "observed_node_id": "replace-with-decimal-u64",
+      "auth_public_key_sha256": "replace-with-sha256-hex"
+    },
+    {
+      "client_id": "client-08",
+      "partition_id": 8,
+      "compose_service": "supernode-08",
+      "observed_node_id": "replace-with-decimal-u64",
+      "auth_public_key_sha256": "replace-with-sha256-hex"
+    },
+    {
+      "client_id": "client-09",
+      "partition_id": 9,
+      "compose_service": "supernode-09",
+      "observed_node_id": "replace-with-decimal-u64",
+      "auth_public_key_sha256": "replace-with-sha256-hex"
     }
   ]
 }

@@ -138,9 +138,15 @@ class VisibleUpdateStrategy(FedAvg):
         base_vector = single_vector(arrays, label="global model")
         selected = self._selected_identities(server_round)
 
+        registered_node_ids = frozenset(self._identity_resolver.observed_node_ids)
+        reported_node_ids = list(grid.get_node_ids())
+        if len(reported_node_ids) != len(set(reported_node_ids)):
+            raise RuntimeError("Flower Grid returned duplicate observed node IDs")
         available = {
             identity.client_id: identity
-            for identity in self._identity_resolver.resolve_round(grid.get_node_ids())
+            for identity in self._identity_resolver.resolve_round(
+                node_id for node_id in reported_node_ids if node_id in registered_node_ids
+            )
         }
         unavailable = [
             identity.client_id for identity in selected if identity.client_id not in available

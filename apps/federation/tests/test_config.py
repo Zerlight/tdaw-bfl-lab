@@ -34,6 +34,25 @@ def test_flower_mode_is_valid_at_contract_level() -> None:
     assert config.aggregation.tdaw_variant == "full"
 
 
+@pytest.mark.parametrize("mode", ["flower-visible", "flower-secaggplus"])
+def test_flower_client_count_is_bounded_by_deployment_capacity(mode: str) -> None:
+    with pytest.raises(ValueError, match="at most 10 logical clients"):
+        ExperimentConfig.from_mapping(
+            {
+                "data": {"num_clients": 11},
+                "execution": {"mode": mode},
+            }
+        )
+
+    local = ExperimentConfig.from_mapping(
+        {
+            "data": {"num_clients": 11},
+            "execution": {"mode": "local-research"},
+        }
+    )
+    assert local.data.num_clients == 11
+
+
 def test_secaggplus_profile_is_strictly_aggregate_only() -> None:
     config = _load_config("flower-secaggplus-smoke.toml")
 

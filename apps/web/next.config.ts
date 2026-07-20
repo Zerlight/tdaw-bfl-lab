@@ -19,6 +19,10 @@ const nextConfig: NextConfig = {
         destination: `${controlApiBase()}/healthz`,
       },
       {
+        source: "/tdaw-data/deployment-readiness",
+        destination: `${controlApiBase()}/api/v1/deployment-readiness`,
+      },
+      {
         source: "/tdaw-data/experiments/:path*",
         destination: `${controlApiBase()}/api/v1/experiments/:path*`,
       },

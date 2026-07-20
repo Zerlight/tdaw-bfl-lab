@@ -3,6 +3,7 @@
 mod error;
 mod flower;
 mod local;
+mod readiness;
 mod routes;
 
 use std::collections::HashMap;
@@ -11,11 +12,13 @@ use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use serde_json::json;
 use tokio::sync::{Mutex, OwnedMutexGuard};
 use tokio::task::JoinHandle;
-use tracing::error;
+use tracing::{error, warn};
 use uuid::Uuid;
 
+use crate::artifacts::{ArtifactErrorKind, RunArtifacts, bounded_diagnostic};
 use crate::config::{ConfigError, ConfigValidator};
 use crate::execution::{
     FlowerRunBoundary, FlowerRunId, LocalProcessSupervisor, LocalRunnerProgram, OrphanProcessError,
@@ -258,6 +261,36 @@ impl ControlPlane {
             .validator
             .validate(&record.config)
             .map_err(ApiError::from_config)?;
+        match record.execution_mode {
+            ExecutionMode::LocalResearch => {
+                if self.local_runner.ensure_available().is_err() {
+                    return Err(ApiError::unavailable(
+                        "deployment_not_ready",
+                        "the local research deployment is not ready for this experiment",
+                    )
+                    .with_details(json!({
+                        "backend_log": "The configured local research runner is unavailable or not executable."
+                    })));
+                }
+            }
+            ExecutionMode::FlowerVisible | ExecutionMode::FlowerSecaggplus => {
+                let requested_clients = validated.num_clients();
+                let preflight = self.flower_preflight().await;
+                if !preflight.can_run(requested_clients) {
+                    let backend_log = preflight.public_message(requested_clients);
+                    return Err(ApiError::unavailable(
+                        "deployment_not_ready",
+                        "the selected Flower deployment is not ready for this experiment",
+                    )
+                    .with_details(json!({
+                        "backend_log": backend_log,
+                        "max_clients": preflight.max_clients(),
+                        "requested_clients": requested_clients,
+                        "runnable_client_capacity": preflight.runnable_client_capacity(),
+                    })));
+                }
+            }
+        }
         let host_artifact_path = self.runs_root.join(id.to_string());
         let launch_artifact_path = match record.execution_mode {
             ExecutionMode::LocalResearch => host_artifact_path.clone(),
@@ -349,6 +382,7 @@ impl ControlPlane {
                                     code: "local_process_unavailable".to_owned(),
                                     message: "the tracked local runner is no longer supervised"
                                         .to_owned(),
+                                    diagnostic: None,
                                 },
                                 None,
                             )
@@ -362,13 +396,7 @@ impl ControlPlane {
                     }
                 };
                 match self
-                    .store
-                    .mark_terminal(
-                        id,
-                        stopping.lifecycle_revision,
-                        observation.outcome.clone(),
-                        observation.process_exit,
-                    )
+                    .persist_local_observation(&stopping, &observation)
                     .await
                 {
                     Ok(terminal) => Ok(terminal),
@@ -454,6 +482,7 @@ impl ControlPlane {
         code: &str,
         message: &str,
     ) -> Result<ExperimentRecord, ControlPlaneError> {
+        let diagnostic = self.artifact_failure_diagnostic(record);
         Ok(self
             .store
             .mark_terminal(
@@ -462,6 +491,7 @@ impl ControlPlane {
                 TerminalOutcome::Failed {
                     code: code.to_owned(),
                     message: message.to_owned(),
+                    diagnostic,
                 },
                 None,
             )
@@ -475,8 +505,16 @@ impl ControlPlane {
         public_message: &'static str,
         source: impl std::fmt::Display,
     ) -> ApiError {
+        let source = source.to_string();
         error!(experiment_id = %record.id, %source, "experiment start failed");
-        self.fail_start_message(record, code, public_message).await
+        self.fail_start_with_diagnostic(
+            record,
+            code,
+            public_message,
+            bounded_diagnostic(&source),
+            false,
+        )
+        .await
     }
 
     async fn fail_start_message(
@@ -485,9 +523,23 @@ impl ControlPlane {
         code: &'static str,
         public_message: &'static str,
     ) -> ApiError {
+        let diagnostic = self.artifact_failure_diagnostic(record);
+        self.fail_start_with_diagnostic(record, code, public_message, diagnostic, false)
+            .await
+    }
+
+    async fn fail_start_with_diagnostic(
+        &self,
+        record: &ExperimentRecord,
+        code: &'static str,
+        public_message: &'static str,
+        diagnostic: Option<String>,
+        unavailable: bool,
+    ) -> ApiError {
         let outcome = TerminalOutcome::Failed {
             code: code.to_owned(),
             message: public_message.to_owned(),
+            diagnostic: diagnostic.clone(),
         };
         if let Err(source) = self
             .store
@@ -500,7 +552,15 @@ impl ControlPlane {
                 .await
                 .insert(record.id, outcome);
         }
-        ApiError::internal(code, public_message)
+        let error = if unavailable {
+            ApiError::unavailable(code, public_message)
+        } else {
+            ApiError::internal(code, public_message)
+        };
+        match diagnostic {
+            Some(backend_log) => error.with_details(json!({"backend_log": backend_log})),
+            None => error,
+        }
     }
 
     async fn fail_start_unavailable(
@@ -510,27 +570,36 @@ impl ControlPlane {
         public_message: &'static str,
         source: impl std::fmt::Display,
     ) -> ApiError {
+        let source = source.to_string();
         error!(experiment_id = %record.id, %source, "experiment start boundary unavailable");
-        let outcome = TerminalOutcome::Failed {
-            code: code.to_owned(),
-            message: public_message.to_owned(),
+        self.fail_start_with_diagnostic(
+            record,
+            code,
+            public_message,
+            bounded_diagnostic(&source),
+            true,
+        )
+        .await
+    }
+
+    fn artifact_failure_diagnostic(&self, record: &ExperimentRecord) -> Option<String> {
+        let run_dir = record.artifact_path.as_deref()?;
+        let artifacts = match RunArtifacts::open(&self.data_root, run_dir) {
+            Ok(artifacts) => artifacts,
+            Err(error) if error.kind() == ArtifactErrorKind::NotFound => return None,
+            Err(error) => {
+                warn!(experiment_id = %record.id, %error, "unable to open run artifacts for failure diagnostics");
+                return None;
+            }
         };
-        if let Err(persist_error) = self
-            .store
-            .mark_terminal(record.id, record.lifecycle_revision, outcome.clone(), None)
-            .await
-        {
-            error!(
-                experiment_id = %record.id,
-                %persist_error,
-                "failed to persist start failure"
-            );
-            self.terminal_retries
-                .lock()
-                .await
-                .insert(record.id, outcome);
+        match artifacts.failure_diagnostic() {
+            Ok(diagnostic) => diagnostic,
+            Err(error) if error.kind() == ArtifactErrorKind::NotFound => None,
+            Err(error) => {
+                warn!(experiment_id = %record.id, %error, "unable to extract bounded failure diagnostics");
+                None
+            }
         }
-        ApiError::unavailable(code, public_message)
     }
 }
 
