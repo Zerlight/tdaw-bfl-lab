@@ -1,12 +1,17 @@
 "use client";
 
-import { FlaskConical } from "lucide-react";
+import { Plus, X } from "lucide-react";
+import { useState } from "react";
 import useSWR from "swr";
 
 import { ExperimentList } from "@/components/experiments/experiment-list";
 import { QuickCreateForm } from "@/components/experiments/quick-create-form";
-import { Badge } from "@/components/ui/badge";
-import { Separator } from "@/components/ui/separator";
+import { Button } from "@/components/ui/button";
+import {
+  Collapsible,
+  CollapsiblePanel,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible";
 import {
   experimentsRefreshInterval,
   experimentsUrl,
@@ -14,6 +19,7 @@ import {
 } from "@/lib/api";
 
 export function ExperimentsOverview() {
+  const [creating, setCreating] = useState(false);
   const { data, error, isLoading, isValidating, mutate } = useSWR(
     experimentsUrl(),
     fetchExperiments,
@@ -26,45 +32,41 @@ export function ExperimentsOverview() {
   );
 
   return (
-    <>
-      <section className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(22rem,0.48fr)] lg:items-end">
-        <div className="flex max-w-4xl flex-col gap-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="outline">
-              <FlaskConical aria-hidden="true" /> Workshop cockpit
-            </Badge>
-            <Badge variant="secondary">
-              Visible + aggregate-only comparison modes
-            </Badge>
-          </div>
-          <div className="flex flex-col gap-2">
-            <h1 className="max-w-3xl text-balance font-heading font-semibold text-3xl tracking-tight sm:text-4xl">
-              Run the next controlled trial.
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5">
+      <Collapsible onOpenChange={setCreating} open={creating}>
+        <header className="flex flex-col gap-4 border-b pb-5 sm:flex-row sm:items-end sm:justify-between">
+          <div className="min-w-0">
+            <h1 className="font-heading font-semibold text-2xl tracking-tight sm:text-3xl">
+              Experiments
             </h1>
-            <p className="max-w-2xl text-pretty text-muted-foreground">
-              Configure a reproducible MNIST federation, launch it through the
-              control API, and follow each round from one compact research log.
+            <p className="mt-1 max-w-2xl text-pretty text-muted-foreground text-sm sm:text-base">
+              Open a run to inspect its evidence, or start a reproducible MNIST
+              trial from a committed preset.
             </p>
           </div>
-        </div>
-        <dl className="grid grid-cols-3 gap-4">
-          <div>
-            <dt className="text-muted-foreground text-sm">Dataset</dt>
-            <dd className="font-medium">MNIST</dd>
+          <CollapsibleTrigger
+            render={
+              <Button
+                className="w-full sm:w-auto"
+                size="lg"
+                variant={creating ? "outline" : "default"}
+              />
+            }
+          >
+            {creating ? (
+              <X aria-hidden="true" data-icon="inline-start" />
+            ) : (
+              <Plus aria-hidden="true" data-icon="inline-start" />
+            )}
+            {creating ? "Close setup" : "New experiment"}
+          </CollapsibleTrigger>
+        </header>
+        <CollapsiblePanel>
+          <div className="pt-5">
+            <QuickCreateForm onSettled={mutate} />
           </div>
-          <div>
-            <dt className="text-muted-foreground text-sm">Model</dt>
-            <dd className="font-medium">Small MLP</dd>
-          </div>
-          <div>
-            <dt className="text-muted-foreground text-sm">Comparison</dt>
-            <dd className="font-medium">TDAW / SecAgg+</dd>
-          </div>
-        </dl>
-      </section>
-      <Separator />
-
-      <QuickCreateForm onSettled={mutate} />
+        </CollapsiblePanel>
+      </Collapsible>
 
       <ExperimentList
         error={error}
@@ -73,6 +75,6 @@ export function ExperimentsOverview() {
         isValidating={isValidating}
         onRevalidate={mutate}
       />
-    </>
+    </div>
   );
 }

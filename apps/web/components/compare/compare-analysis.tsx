@@ -2,6 +2,7 @@ import type { EChartsOption } from "echarts";
 
 import { ComparisonChart } from "@/components/compare/comparison-chart";
 import { comparisonSeries } from "@/components/compare/compare-utils";
+import { chartLineSeriesStyle } from "@/components/shared/chart-options";
 import {
   Card,
   CardContent,
@@ -16,6 +17,25 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import type { RoundMetric } from "@/lib/types";
+
+const comparisonGrid = {
+  bottom: 76,
+  containLabel: true,
+  left: 24,
+  right: 30,
+  top: 44,
+};
+
+function comparisonRoundAxis(rounds: number[]) {
+  return {
+    axisLabel: { hideOverlap: true },
+    data: rounds,
+    name: "Round",
+    nameGap: 32,
+    nameLocation: "middle" as const,
+    type: "category" as const,
+  };
+}
 
 export function CompareAnalysis({
   leftMetrics,
@@ -60,6 +80,16 @@ export function CompareAnalysis({
     rightMetrics,
     (metric) => metric.detector?.fpr ?? null,
   );
+  const maliciousWeightLeft = maliciousWeight.left.map((value) =>
+    value == null ? null : value * 100,
+  );
+  const maliciousWeightRight = maliciousWeight.right.map((value) =>
+    value == null ? null : value * 100,
+  );
+  const fprLeft = fpr.left.map((value) => (value == null ? null : value * 100));
+  const fprRight = fpr.right.map((value) =>
+    value == null ? null : value * 100,
+  );
   const accuracyOption: EChartsOption = {
     animation: false,
     aria: { enabled: true },
@@ -69,45 +99,37 @@ export function CompareAnalysis({
       data: ["A accuracy", "B accuracy", "A loss", "B loss"],
       type: "scroll",
     },
-    grid: {
-      bottom: 68,
-      containLabel: true,
-      left: 18,
-      right: 18,
-      top: 20,
-    },
-    xAxis: { type: "category", name: "Round", data: accuracy.rounds },
+    grid: comparisonGrid,
+    xAxis: comparisonRoundAxis(accuracy.rounds),
     yAxis: [
       { type: "value", name: "Accuracy (%)", min: 0, max: 100 },
       { type: "value", name: "Test loss", min: 0 },
     ],
     series: [
       {
+        ...chartLineSeriesStyle(accuracy.left),
         name: "A accuracy",
         type: "line",
-        showSymbol: false,
         data: accuracy.left,
       },
       {
+        ...chartLineSeriesStyle(accuracy.right, "dashed"),
         name: "B accuracy",
         type: "line",
-        showSymbol: false,
-        lineStyle: { type: "dashed" },
         data: accuracy.right,
       },
       {
+        ...chartLineSeriesStyle(loss.left),
         name: "A loss",
         type: "line",
         yAxisIndex: 1,
-        showSymbol: false,
         data: loss.left,
       },
       {
+        ...chartLineSeriesStyle(loss.right, "dashed"),
         name: "B loss",
         type: "line",
         yAxisIndex: 1,
-        showSymbol: false,
-        lineStyle: { type: "dashed" },
         data: loss.right,
       },
     ],
@@ -121,14 +143,8 @@ export function CompareAnalysis({
       data: ["A malicious weight", "B malicious weight", "A FPR", "B FPR"],
       type: "scroll",
     },
-    grid: {
-      bottom: 68,
-      containLabel: true,
-      left: 18,
-      right: 18,
-      top: 20,
-    },
-    xAxis: { type: "category", name: "Round", data: maliciousWeight.rounds },
+    grid: comparisonGrid,
+    xAxis: comparisonRoundAxis(maliciousWeight.rounds),
     yAxis: {
       type: "value",
       name: "Rate / mass (%)",
@@ -138,44 +154,40 @@ export function CompareAnalysis({
     },
     series: [
       {
+        ...chartLineSeriesStyle(maliciousWeightLeft),
         name: "A malicious weight",
         type: "line",
-        showSymbol: false,
-        connectNulls: false,
-        data: maliciousWeight.left.map((value) =>
-          value == null ? null : value * 100,
-        ),
+        data: maliciousWeightLeft,
       },
       {
+        ...chartLineSeriesStyle(maliciousWeightRight, "dashed"),
         name: "B malicious weight",
         type: "line",
-        showSymbol: false,
-        connectNulls: false,
-        lineStyle: { type: "dashed" },
-        data: maliciousWeight.right.map((value) =>
-          value == null ? null : value * 100,
-        ),
+        data: maliciousWeightRight,
       },
       {
+        ...chartLineSeriesStyle(fprLeft),
         name: "A FPR",
         type: "line",
-        showSymbol: false,
-        connectNulls: false,
-        data: fpr.left.map((value) => (value == null ? null : value * 100)),
+        data: fprLeft,
       },
       {
+        ...chartLineSeriesStyle(fprRight, "dashed"),
         name: "B FPR",
         type: "line",
-        showSymbol: false,
-        connectNulls: false,
-        lineStyle: { type: "dashed" },
-        data: fpr.right.map((value) => (value == null ? null : value * 100)),
+        data: fprRight,
       },
     ],
   };
 
   return (
     <div className="grid min-w-0 gap-4 xl:grid-cols-2">
+      {accuracy.rounds.length === 1 ? (
+        <p className="rounded-xl border border-dashed bg-muted/40 px-4 py-3 text-muted-foreground text-sm xl:col-span-2">
+          Each run has one aligned round, so values are shown as markers. A
+          trajectory appears when a second aligned round is available.
+        </p>
+      ) : null}
       <Card className="min-w-0">
         <CardHeader>
           <CardTitle render={<h2 />}>Accuracy &amp; loss</CardTitle>
@@ -183,7 +195,7 @@ export function CompareAnalysis({
             Aligned by one-based training round.
           </CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="min-w-0">
           <ComparisonChart
             label="Aligned accuracy and test loss by round"
             option={accuracyOption}
@@ -198,7 +210,7 @@ export function CompareAnalysis({
               Unavailable weight-based values remain gaps, never zeros.
             </CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardContent className="min-w-0">
             <ComparisonChart
               label="Detector false-positive rate and malicious weight mass by round"
               option={detectorOption}

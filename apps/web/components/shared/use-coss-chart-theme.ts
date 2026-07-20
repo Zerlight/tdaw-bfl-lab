@@ -8,9 +8,9 @@ const tokenNames = [
   "--chart-3",
   "--chart-4",
   "--chart-5",
-  "--destructive",
-  "--border",
-  "--muted-foreground",
+  "--chart-destructive",
+  "--chart-border",
+  "--chart-text",
 ] as const;
 
 function subscribe(onChange: () => void) {
@@ -24,9 +24,10 @@ function subscribe(onChange: () => void) {
 
 function browserSnapshot() {
   const styles = getComputedStyle(document.documentElement);
-  return tokenNames
-    .map((token) => styles.getPropertyValue(token).trim())
-    .join("\u001f");
+  const values = tokenNames.map((token) =>
+    styles.getPropertyValue(token).trim(),
+  );
+  return values.every(Boolean) ? values.join("\u001f") : "";
 }
 
 function serverSnapshot() {

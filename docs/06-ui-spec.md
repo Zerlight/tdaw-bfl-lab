@@ -121,3 +121,10 @@ does not expose authoritative run-duration timestamps. The UI therefore labels
 artifact metadata and measured round timing explicitly rather than presenting
 invented links or duration values. Curated samples remain optional and a missing
 catalog is an expected empty state.
+
+The runboard keeps existing experiments visible before the on-demand creation
+form. Experiment detail uses Overview, Client evidence, and System tabs plus a
+round trace so utility, client decisions, and runtime/provenance no longer form
+one undifferentiated scroll. Aggregate-only runs omit the client tab. Shared
+ECharts options use concrete canvas-safe colors, visible sparse-series markers,
+explicit line/bar layering, and locally contained responsive chart canvases.

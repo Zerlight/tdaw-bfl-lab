@@ -14,11 +14,15 @@ comparing workshop experiments through the Rust control API.
 - Starts Flower SecAgg+ runs with the official-example-aligned protocol profile,
   fixes that mode to FedAvg without server validation, and never requests or
   renders per-client evidence for aggregate-only runs.
+- Keeps run history primary, reveals experiment setup on demand, and organizes
+  each run into overview, client-evidence, and system panels. A round trace
+  moves directly from progress to the selected client evidence.
 - Shows live detail charts, round-scoped client evidence, optional curated MNIST
-  samples, safe artifact metadata, and an aligned two-run comparison. SecAgg+
-  views expose only model utility, aggregate counts, protocol timings, and
-  measured Flower record-byte overhead; older records never receive inferred
-  protocol values.
+  samples, safe artifact metadata, and an aligned two-run comparison. Sparse
+  chart series retain visible markers and all ECharts colors resolve to concrete
+  canvas-safe values. SecAgg+ views expose only model utility, aggregate counts,
+  protocol timings, and measured Flower record-byte overhead; older records
+  never receive inferred protocol values.
 - Uses TanStack Table only for the per-client evidence table and Apache ECharts
   for plots.
 - Keeps wide evidence tables locally scrollable so list, detail, and comparison

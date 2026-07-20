@@ -1,10 +1,20 @@
 "use client";
 
-import { Activity, LockKeyhole } from "lucide-react";
+import {
+  Activity,
+  ChartSpline,
+  Eye,
+  LockKeyhole,
+  Settings2,
+  Users,
+} from "lucide-react";
+import { useState } from "react";
 
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
 import { canStartExperiment } from "@/lib/api";
+import { currentExperimentConfig } from "@/lib/types";
 import { ArtifactMetadataPanel } from "./artifact-metadata";
 import { ConfigSummary } from "./config-summary";
 import { ExperimentCharts, MetricCards } from "./experiment-charts";
@@ -12,11 +22,15 @@ import { ExperimentLoading, ExperimentUnavailable } from "./experiment-states";
 import { errorMessage } from "./formatters";
 import { LifecycleHeader } from "./lifecycle-header";
 import { RoundInspection } from "./round-inspection";
+import { RoundTrace } from "./round-trace";
 import { SampleCatalogPanel } from "./sample-catalog";
 import { useExperimentDetail } from "./use-experiment-detail";
 
+type DetailTab = "clients" | "overview" | "system";
+
 export function ExperimentDetail({ experimentId }: { experimentId: string }) {
   const detail = useExperimentDetail(experimentId);
+  const [activeTab, setActiveTab] = useState<DetailTab>("overview");
 
   if (!detail.experiment && !detail.experimentError) {
     return <ExperimentLoading />;
@@ -29,6 +43,14 @@ export function ExperimentDetail({ experimentId }: { experimentId: string }) {
       />
     );
   }
+
+  const config = currentExperimentConfig(detail.experiment);
+  const totalRounds = config?.training.rounds ?? detail.latestRound;
+  const metrics = detail.metrics ?? [];
+  const selectRound = (round: number) => {
+    detail.chooseRound(round);
+    setActiveTab("clients");
+  };
 
   return (
     <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5">
@@ -53,20 +75,7 @@ export function ExperimentDetail({ experimentId }: { experimentId: string }) {
         </Alert>
       ) : null}
 
-      <ConfigSummary experiment={detail.experiment} />
-
-      {detail.aggregateOnly ? (
-        <Alert variant="info">
-          <LockKeyhole aria-hidden="true" data-icon="inline-start" />
-          <AlertTitle>Privacy / observability trade-off</AlertTitle>
-          <AlertDescription>
-            SecAgg+ reveals one aggregate to the server. Per-client model
-            deltas, fingerprints, anomaly scores, trust, weights, decisions,
-            detector metrics, and honest-only oracle distance are therefore not
-            available in this run.
-          </AlertDescription>
-        </Alert>
-      ) : null}
+      <ObservabilityNotice aggregateOnly={detail.aggregateOnly} />
 
       {detail.metrics || detail.metricsError ? (
         <MetricCards
@@ -74,48 +83,160 @@ export function ExperimentDetail({ experimentId }: { experimentId: string }) {
           metrics={detail.metrics ?? []}
         />
       ) : (
-        <Skeleton className="h-24" />
+        <Skeleton className="h-36" />
       )}
-      <ExperimentCharts
-        aggregateOnly={detail.aggregateOnly}
-        error={detail.metricsError}
-        metrics={detail.metrics}
-      />
 
-      {detail.aggregateOnly ? null : (
-        <RoundInspection
+      {detail.metrics ? (
+        <RoundTrace
           activeRound={detail.activeRound}
-          chooseRound={detail.chooseRound}
-          clients={detail.clients}
-          clientsError={detail.clientsError}
-          latestRound={detail.latestRound}
-          metrics={detail.metrics}
-          onSelectClient={detail.setSelectedClientId}
-          selectedClient={detail.selectedClient}
-          selectedClientId={detail.effectiveClientId}
-          selectedRound={detail.selectedRound}
+          metrics={metrics}
+          onSelectRound={detail.aggregateOnly ? undefined : selectRound}
+          totalRounds={totalRounds}
         />
+      ) : (
+        <Skeleton className="h-36" />
       )}
 
-      <div
-        className={
-          detail.aggregateOnly
-            ? "grid gap-4"
-            : "grid gap-4 2xl:grid-cols-[minmax(0,1.5fr)_minmax(22rem,0.5fr)]"
-        }
+      <Tabs
+        className="min-w-0 gap-5"
+        onValueChange={(value) => setActiveTab(value as DetailTab)}
+        value={activeTab}
       >
+        <div className="sticky top-[72px] z-30 -mx-1 overflow-x-auto bg-background/95 px-1 py-2 backdrop-blur-sm sm:top-14">
+          <TabsList className="min-w-max" variant="default">
+            <TabsTab value="overview">
+              <ChartSpline aria-hidden="true" />
+              Overview
+            </TabsTab>
+            {detail.aggregateOnly ? null : (
+              <TabsTab value="clients">
+                <Users aria-hidden="true" />
+                Client evidence
+              </TabsTab>
+            )}
+            <TabsTab value="system">
+              <Settings2 aria-hidden="true" />
+              {detail.aggregateOnly ? "Protocol & system" : "System"}
+            </TabsTab>
+          </TabsList>
+        </div>
+
+        <TabsPanel className="grid min-w-0 gap-4" value="overview">
+          {activeTab === "overview" ? (
+            <>
+              <SectionIntro
+                description={
+                  detail.aggregateOnly
+                    ? "Global model utility is observable; individual contribution evidence is intentionally absent."
+                    : "Start with model utility and the detector’s round-level outcome before drilling into a client."
+                }
+                title="Utility and robustness"
+              />
+              <ExperimentCharts
+                aggregateOnly={detail.aggregateOnly}
+                error={detail.metricsError}
+                metrics={detail.metrics}
+                view="overview"
+              />
+            </>
+          ) : null}
+        </TabsPanel>
+
         {detail.aggregateOnly ? null : (
-          <SampleCatalogPanel
-            catalog={detail.samples}
-            error={detail.samplesError}
-            selectedClientId={detail.effectiveClientId}
-          />
+          <TabsPanel className="grid min-w-0 gap-5" value="clients">
+            {activeTab === "clients" ? (
+              <>
+                <RoundInspection
+                  activeRound={detail.activeRound}
+                  chooseRound={detail.chooseRound}
+                  clients={detail.clients}
+                  clientsError={detail.clientsError}
+                  latestRound={detail.latestRound}
+                  metrics={detail.metrics}
+                  onSelectClient={detail.setSelectedClientId}
+                  selectedClient={detail.selectedClient}
+                  selectedClientId={detail.effectiveClientId}
+                  selectedRound={detail.selectedRound}
+                />
+                <SampleCatalogPanel
+                  catalog={detail.samples}
+                  error={detail.samplesError}
+                  selectedClientId={detail.effectiveClientId}
+                />
+              </>
+            ) : null}
+          </TabsPanel>
         )}
-        <ArtifactMetadataPanel
-          artifacts={detail.artifacts}
-          error={detail.artifactsError}
-        />
-      </div>
+
+        <TabsPanel className="grid min-w-0 gap-5" value="system">
+          {activeTab === "system" ? (
+            <>
+              <SectionIntro
+                description={
+                  detail.aggregateOnly
+                    ? "Protocol stages and record-payload estimates are measured independently from model utility."
+                    : "Wall totals overlap leaf phases; use these plots to locate cost, not to sum stacked durations."
+                }
+                title={
+                  detail.aggregateOnly
+                    ? "Secure-aggregation protocol"
+                    : "Runtime and provenance"
+                }
+              />
+              <ExperimentCharts
+                aggregateOnly={detail.aggregateOnly}
+                error={detail.metricsError}
+                metrics={detail.metrics}
+                view="system"
+              />
+              <ConfigSummary experiment={detail.experiment} />
+              <ArtifactMetadataPanel
+                artifacts={detail.artifacts}
+                error={detail.artifactsError}
+              />
+            </>
+          ) : null}
+        </TabsPanel>
+      </Tabs>
+    </div>
+  );
+}
+
+function ObservabilityNotice({ aggregateOnly }: { aggregateOnly: boolean }) {
+  return (
+    <Alert variant={aggregateOnly ? "info" : "warning"}>
+      {aggregateOnly ? (
+        <LockKeyhole aria-hidden="true" data-icon="inline-start" />
+      ) : (
+        <Eye aria-hidden="true" data-icon="inline-start" />
+      )}
+      <AlertTitle>
+        {aggregateOnly
+          ? "Aggregate-only evidence"
+          : "Research-visible model deltas"}
+      </AlertTitle>
+      <AlertDescription>
+        {aggregateOnly
+          ? "SecAgg+ reveals one aggregate to server code. Client fingerprints, anomaly scores, trust, weights, detector metrics, and honest-only oracle evidence are unavailable by design."
+          : "The research server inspects individual client model deltas for scoring. This mode does not claim secure aggregation, client privacy, or production security."}
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+function SectionIntro({
+  description,
+  title,
+}: {
+  description: string;
+  title: string;
+}) {
+  return (
+    <div className="flex flex-col gap-1 border-b pb-4">
+      <h2 className="font-heading font-semibold text-xl tracking-tight">
+        {title}
+      </h2>
+      <p className="max-w-3xl text-muted-foreground text-sm">{description}</p>
     </div>
   );
 }

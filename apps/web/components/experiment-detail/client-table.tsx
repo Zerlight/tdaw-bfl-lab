@@ -124,19 +124,27 @@ export function ClientTable({
     { desc: false, id: "accepted" },
     { desc: true, id: "anomaly_score" },
   ]);
-  const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({});
+  const [columnVisibility, setColumnVisibility] = useState<VisibilityState>(
+    () => ({
+      anomaly_innovation: false,
+      cosine: false,
+      l2_norm: false,
+      round: false,
+      sample_count: false,
+      sign_agreement: false,
+      validation_loss_delta: false,
+    }),
+  );
   const [filter, setFilter] = useState("");
 
   const columns = useMemo(
     () => [
       column.accessor("client_id", {
-        cell: ({ getValue }) => (
+        cell: ({ getValue, row }) => (
           <Button
             aria-controls="client-inspector"
-            onClick={(event) => {
-              event.stopPropagation();
-              onSelect(getValue());
-            }}
+            aria-pressed={row.getIsSelected()}
+            onClick={() => onSelect(getValue())}
             size="xs"
             variant="link"
           >
@@ -341,7 +349,7 @@ export function ClientTable({
       </div>
       <Separator />
 
-      <Table className="min-w-[1320px]">
+      <Table className="min-w-[760px]">
         <TableHeader>
           {table.getHeaderGroups().map((headerGroup) => (
             <TableRow key={headerGroup.id}>
@@ -401,12 +409,8 @@ export function ClientTable({
               const selected = row.original.client_id === selectedClientId;
               return (
                 <TableRow
-                  aria-label={`Inspect ${row.original.client_id}`}
-                  aria-selected={selected}
-                  className="cursor-pointer"
                   data-state={selected ? "selected" : undefined}
                   key={row.id}
-                  onClick={() => onSelect(row.original.client_id)}
                 >
                   {row.getVisibleCells().map((cell) => (
                     <TableCell key={cell.id}>

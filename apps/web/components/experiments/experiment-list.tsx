@@ -4,6 +4,7 @@ import {
   GitCompareArrows,
   ListRestart,
   RefreshCw,
+  Search,
   TriangleAlert,
 } from "lucide-react";
 import Link from "next/link";
@@ -21,7 +22,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
-  CardAction,
   CardDescription,
   CardHeader,
   CardPanel,
@@ -38,6 +38,11 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
+  InputGroup,
+  InputGroupAddon,
+  InputGroupInput,
+} from "@/components/ui/input-group";
+import {
   Table,
   TableBody,
   TableHead,
@@ -50,7 +55,7 @@ import {
   startExperiment,
   stopExperiment,
 } from "@/lib/api";
-import type { ExperimentRecord } from "@/lib/types";
+import { experimentExecutionMode, type ExperimentRecord } from "@/lib/types";
 
 type Revalidate = () => Promise<unknown>;
 
@@ -68,6 +73,7 @@ export function ExperimentList({
   onRevalidate: Revalidate;
 }) {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [filter, setFilter] = useState("");
   const [pendingAction, setPendingAction] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const { trigger: triggerLifecycle } = useSWRMutation(
@@ -124,16 +130,27 @@ export function ExperimentList({
 
   const hasExperiments = Boolean(experiments?.length);
   const hasTwoSelected = selectedIds.length === 2;
+  const normalizedFilter = filter.trim().toLocaleLowerCase();
+  const visibleExperiments =
+    experiments?.filter((experiment) => {
+      if (!normalizedFilter) return true;
+      return [
+        experiment.name,
+        experiment.id,
+        experiment.status,
+        experimentExecutionMode(experiment) ?? "",
+      ].some((value) => value.toLocaleLowerCase().includes(normalizedFilter));
+    }) ?? [];
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle render={<h2 />}>Experiments</CardTitle>
+    <Card className="min-w-0 overflow-hidden">
+      <CardHeader className="min-w-0 grid-cols-[minmax(0,1fr)] sm:grid-cols-[minmax(0,1fr)_auto]">
+        <CardTitle render={<h2 />}>Run history</CardTitle>
         <CardDescription>
-          Newest first. Live rows refresh while queued or running. Timing is the
-          latest round wall, not exact run duration.
+          Newest first. Active runs refresh automatically; timing is the latest
+          completed round wall, not total run duration.
         </CardDescription>
-        <CardAction className="col-span-2 col-start-1 row-span-1 row-start-3 mt-2 flex items-center gap-2 sm:col-span-1 sm:col-start-2 sm:row-span-2 sm:row-start-1 sm:mt-0">
+        <div className="col-span-1 col-start-1 row-span-1 row-start-3 mt-2 flex w-full items-center justify-end gap-2 justify-self-stretch sm:col-start-2 sm:row-span-2 sm:row-start-1 sm:mt-0 sm:w-auto sm:justify-self-end">
           <Badge aria-live="polite" variant="secondary">
             {selectedIds.length}/2 selected
           </Badge>
@@ -152,11 +169,11 @@ export function ExperimentList({
               Compare
             </Button>
           )}
-        </CardAction>
+        </div>
       </CardHeader>
       <Separator />
 
-      <CardPanel className="p-0">
+      <CardPanel className="min-w-0 p-0">
         {actionError ? (
           <Alert className="m-4 w-auto" variant="error">
             <TriangleAlert aria-hidden="true" />
@@ -196,46 +213,77 @@ export function ExperimentList({
         {isLoading && !experiments ? (
           <ExperimentListSkeleton />
         ) : hasExperiments ? (
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead className="w-14">
-                  <span className="sr-only">Select for comparison</span>
-                </TableHead>
-                <TableHead>Experiment</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Mode</TableHead>
-                <TableHead className="text-end">Latest accuracy</TableHead>
-                <TableHead>Round</TableHead>
-                <TableHead className="text-end">
-                  <span title="Latest round wall time; this is not exact total run duration.">
-                    Latest round wall
-                  </span>
-                </TableHead>
-                <TableHead className="text-end">Actions</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {experiments?.map((experiment) => {
-                const isSelected = selectedIds.includes(experiment.id);
-                const selectionLimitReached =
-                  selectedIds.length >= 2 && !isSelected;
+          <>
+            <div className="flex flex-col gap-3 border-b px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+              <InputGroup className="w-full sm:max-w-sm">
+                <InputGroupAddon>
+                  <Search aria-hidden="true" data-icon="inline-start" />
+                </InputGroupAddon>
+                <InputGroupInput
+                  aria-label="Filter experiments"
+                  onChange={(event) => setFilter(event.target.value)}
+                  placeholder="Filter name, status, mode, or ID"
+                  type="search"
+                  value={filter}
+                />
+              </InputGroup>
+              <p className="text-muted-foreground text-sm">
+                {visibleExperiments.length} of {experiments?.length ?? 0} runs
+              </p>
+            </div>
+            {visibleExperiments.length > 0 ? (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="w-14">
+                      <span className="sr-only">Select for comparison</span>
+                    </TableHead>
+                    <TableHead>Experiment</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead>Mode</TableHead>
+                    <TableHead className="text-end">Latest accuracy</TableHead>
+                    <TableHead>Round</TableHead>
+                    <TableHead className="text-end">
+                      <span title="Latest round wall time; this is not exact total run duration.">
+                        Latest round wall
+                      </span>
+                    </TableHead>
+                    <TableHead className="text-end">Actions</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {visibleExperiments.map((experiment) => {
+                    const isSelected = selectedIds.includes(experiment.id);
+                    const selectionLimitReached =
+                      selectedIds.length >= 2 && !isSelected;
 
-                return (
-                  <ExperimentRow
-                    canStart={canStartExperiment(experiment)}
-                    experiment={experiment}
-                    isSelected={isSelected}
-                    key={experiment.id}
-                    onLifecycleAction={runLifecycleAction}
-                    onToggleCompare={toggleCompare}
-                    pendingAction={pendingAction}
-                    selectionDisabled={selectionLimitReached}
-                  />
-                );
-              })}
-            </TableBody>
-          </Table>
+                    return (
+                      <ExperimentRow
+                        canStart={canStartExperiment(experiment)}
+                        experiment={experiment}
+                        isSelected={isSelected}
+                        key={experiment.id}
+                        onLifecycleAction={runLifecycleAction}
+                        onToggleCompare={toggleCompare}
+                        pendingAction={pendingAction}
+                        selectionDisabled={selectionLimitReached}
+                      />
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            ) : (
+              <Empty className="py-12 md:py-12">
+                <EmptyHeader>
+                  <EmptyTitle>No matching runs</EmptyTitle>
+                  <EmptyDescription>
+                    Clear the filter or search by a different name, status,
+                    mode, or ID.
+                  </EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            )}
+          </>
         ) : !error ? (
           <Empty>
             <EmptyHeader>
@@ -244,7 +292,7 @@ export function ExperimentList({
               </EmptyMedia>
               <EmptyTitle>No experiments yet</EmptyTitle>
               <EmptyDescription>
-                Use quick create above to save a reproducible draft or launch
+                Open New experiment above to save a reproducible draft or launch
                 the local smoke preset.
               </EmptyDescription>
             </EmptyHeader>

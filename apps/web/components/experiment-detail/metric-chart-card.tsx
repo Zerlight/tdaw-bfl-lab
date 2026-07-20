@@ -1,8 +1,6 @@
 "use client";
 
-import dynamic from "next/dynamic";
-import type { ComponentProps } from "react";
-
+import { ResponsiveEChart } from "@/components/shared/responsive-echart";
 import {
   Card,
   CardContent,
@@ -12,23 +10,23 @@ import {
 } from "@/components/ui/card";
 import type { RoundMetric } from "@/lib/types";
 
-const ReactECharts = dynamic(() => import("echarts-for-react"), { ssr: false });
-
 export const metricChartGrid = {
-  bottom: 54,
+  bottom: 62,
   containLabel: true,
-  left: 18,
-  right: 24,
-  top: 50,
+  left: 24,
+  right: 32,
+  top: 64,
 };
 
 export function metricRoundAxis(metrics: RoundMetric[], border: string) {
   return {
     axisLine: { lineStyle: { color: border } },
+    axisLabel: { hideOverlap: true },
     axisTick: { alignWithLabel: true },
     data: metrics.map((metric) => metric.round),
     name: "Round",
-    nameGap: 28,
+    nameGap: 32,
+    nameLocation: "middle" as const,
     type: "category" as const,
   };
 }
@@ -41,23 +39,18 @@ export function MetricChartCard({
 }: {
   ariaLabel: string;
   description: string;
-  option: ComponentProps<typeof ReactECharts>["option"];
+  option: React.ComponentProps<typeof ResponsiveEChart>["option"];
   title: string;
 }) {
   return (
-    <Card>
+    <Card className="min-w-0">
       <CardHeader>
         <CardTitle render={<h2 />}>{title}</CardTitle>
         <CardDescription>{description}</CardDescription>
       </CardHeader>
-      <CardContent>
-        <div aria-label={ariaLabel} role="group">
-          <ReactECharts
-            lazyUpdate
-            notMerge
-            option={option}
-            style={{ height: 330 }}
-          />
+      <CardContent className="min-w-0">
+        <div aria-label={ariaLabel} className="min-w-0" role="group">
+          <ResponsiveEChart option={option} />
         </div>
       </CardContent>
     </Card>

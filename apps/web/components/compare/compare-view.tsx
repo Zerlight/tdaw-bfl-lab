@@ -4,9 +4,12 @@ import {
   ArrowLeftIcon,
   ArrowRightLeftIcon,
   CircleAlertIcon,
+  GitCompareArrowsIcon,
   LockKeyholeIcon,
 } from "lucide-react";
 import Link from "next/link";
+import { useState } from "react";
+import useSWR from "swr";
 
 import { CompareAnalysis } from "@/components/compare/compare-analysis";
 import { CompareSummary } from "@/components/compare/compare-summary";
@@ -22,18 +25,27 @@ import {
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb";
 import { Button } from "@/components/ui/button";
-import { CardDescription, CardTitle } from "@/components/ui/card";
 import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty";
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { ButtonGroup } from "@/components/ui/group";
+import { Field, FieldLabel } from "@/components/ui/field";
+import {
+  Select,
+  SelectGroup,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
+import { experimentsUrl, fetchExperiments } from "@/lib/api";
 import { isAggregateOnlyExperiment } from "@/lib/types";
 
 export function CompareView({ ids }: { ids: string[] }) {
@@ -42,26 +54,7 @@ export function CompareView({ ids }: { ids: string[] }) {
   const right = useComparisonRun(hasValidSelection ? ids[1] : undefined);
 
   if (!hasValidSelection) {
-    return (
-      <Empty className="min-h-[55vh]">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <CircleAlertIcon />
-          </EmptyMedia>
-          <EmptyTitle>Select exactly two runs</EmptyTitle>
-          <EmptyDescription>
-            Choose two different experiments from the run list to compare their
-            utility, observability, and cost.
-          </EmptyDescription>
-        </EmptyHeader>
-        <EmptyContent>
-          <Button render={<Link href="/" />}>
-            <ArrowLeftIcon data-icon="inline-start" />
-            Back to experiments
-          </Button>
-        </EmptyContent>
-      </Empty>
-    );
+    return <ComparePicker />;
   }
 
   if (left.error || right.error) {
@@ -172,6 +165,148 @@ export function CompareView({ ids }: { ids: string[] }) {
         showDetectorEvidence={showDetectorEvidence}
       />
     </div>
+  );
+}
+
+function ComparePicker() {
+  const { data, error, isLoading, mutate } = useSWR(
+    experimentsUrl(),
+    fetchExperiments,
+    {
+      errorRetryCount: 3,
+      errorRetryInterval: 2_000,
+      keepPreviousData: true,
+    },
+  );
+  const [leftId, setLeftId] = useState<string | null>(null);
+  const [rightId, setRightId] = useState<string | null>(null);
+  const experiments = data ?? [];
+  const options = experiments.map((experiment) => ({
+    label: experiment.name,
+    value: experiment.id,
+  }));
+  const ready = Boolean(leftId && rightId && leftId !== rightId);
+
+  return (
+    <div className="mx-auto grid min-h-[60vh] w-full max-w-3xl place-items-center py-8">
+      <Card className="w-full overflow-hidden">
+        <CardHeader className="border-b bg-muted/40">
+          <div className="mb-2 flex size-10 items-center justify-center rounded-xl bg-primary text-primary-foreground">
+            <GitCompareArrowsIcon aria-hidden="true" />
+          </div>
+          <CardTitle render={<h1 />}>Compare two runs</CardTitle>
+          <CardDescription>
+            Choose a pair here or select two rows from the runboard. Curves are
+            aligned by round; unavailable detector evidence remains a gap.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-5 py-6 sm:grid-cols-2">
+          {error ? (
+            <div className="sm:col-span-2">
+              <Alert variant="error">
+                <CircleAlertIcon />
+                <AlertTitle>Runs could not be loaded</AlertTitle>
+                <AlertDescription>{error.message}</AlertDescription>
+              </Alert>
+            </div>
+          ) : null}
+          <RunSelect
+            disabled={isLoading || experiments.length === 0}
+            id="compare-run-a"
+            label="Run A"
+            onChange={setLeftId}
+            options={options}
+            value={leftId}
+          />
+          <RunSelect
+            disabled={isLoading || experiments.length === 0}
+            id="compare-run-b"
+            label="Run B"
+            onChange={setRightId}
+            options={options}
+            value={rightId}
+          />
+          {!isLoading && !error && experiments.length < 2 ? (
+            <p className="text-muted-foreground text-sm sm:col-span-2">
+              At least two saved experiments are needed before a comparison can
+              be created.
+            </p>
+          ) : null}
+          {leftId && rightId && leftId === rightId ? (
+            <p className="text-destructive-foreground text-sm sm:col-span-2">
+              Choose two different runs.
+            </p>
+          ) : null}
+        </CardContent>
+        <CardFooter className="flex-col gap-2 border-t sm:flex-row sm:justify-between">
+          <Button
+            className="w-full sm:w-auto"
+            render={<Link href="/" />}
+            variant="ghost"
+          >
+            <ArrowLeftIcon data-icon="inline-start" />
+            Runboard
+          </Button>
+          <div className="flex w-full flex-col-reverse gap-2 sm:w-auto sm:flex-row">
+            {error ? (
+              <Button onClick={() => void mutate()} variant="outline">
+                Retry
+              </Button>
+            ) : null}
+            {ready ? (
+              <Button
+                render={<Link href={`/compare?ids=${leftId},${rightId}`} />}
+              >
+                Compare runs
+              </Button>
+            ) : (
+              <Button disabled>Compare runs</Button>
+            )}
+          </div>
+        </CardFooter>
+      </Card>
+    </div>
+  );
+}
+
+function RunSelect({
+  disabled,
+  id,
+  label,
+  onChange,
+  options,
+  value,
+}: {
+  disabled: boolean;
+  id: string;
+  label: string;
+  onChange: (value: string | null) => void;
+  options: Array<{ label: string; value: string }>;
+  value: string | null;
+}) {
+  return (
+    <Field>
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <Select
+        disabled={disabled}
+        items={options}
+        onValueChange={(nextValue) => onChange(String(nextValue))}
+        value={value}
+      >
+        <SelectTrigger id={id}>
+          <SelectValue placeholder="Choose a run" />
+        </SelectTrigger>
+        <SelectPopup>
+          <SelectGroup>
+            {options.map((option) => (
+              <SelectItem key={option.value} value={option.value}>
+                {option.label}
+              </SelectItem>
+            ))}
+          </SelectGroup>
+        </SelectPopup>
+      </Select>
+    </Field>
   );
 }
 

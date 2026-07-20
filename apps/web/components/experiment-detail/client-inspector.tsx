@@ -54,8 +54,9 @@ export function ClientInspector({
           <EmptyHeader>
             <EmptyTitle>Select a client</EmptyTitle>
             <EmptyDescription>
-              Choose a table row to inspect its bounded fingerprint and
-              component scores. Complete model updates are never requested.
+              Choose a client name in the table to inspect its bounded
+              fingerprint and component scores. Complete model updates are never
+              requested.
             </EmptyDescription>
           </EmptyHeader>
         </Empty>

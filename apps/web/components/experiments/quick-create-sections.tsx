@@ -64,7 +64,7 @@ export function QuickCreateSections({
   );
 
   return (
-    <Accordion defaultValue={["shape"]} multiple>
+    <Accordion multiple>
       <AccordionItem value="shape">
         <AccordionTrigger>
           <SectionTrigger

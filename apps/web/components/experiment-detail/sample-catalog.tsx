@@ -1,8 +1,9 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import { ImageOff } from "lucide-react";
 
+import { ResponsiveEChart } from "@/components/shared/responsive-echart";
+import { useCossChartTheme } from "@/components/shared/use-coss-chart-theme";
 import { Badge } from "@/components/ui/badge";
 import {
   Card,
@@ -20,12 +21,9 @@ import {
   EmptyTitle,
 } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useCossChartTheme } from "@/components/shared/use-coss-chart-theme";
 import { isExpectedSamplesNotFound } from "@/lib/api";
 import type { SampleCatalog } from "@/lib/types";
 import { errorMessage } from "./formatters";
-
-const ReactECharts = dynamic(() => import("echarts-for-react"), { ssr: false });
 
 function SampleEmpty({
   description,
@@ -237,12 +235,7 @@ export function SampleCatalogPanel({
               className="mt-1"
               role="group"
             >
-              <ReactECharts
-                lazyUpdate
-                notMerge
-                option={histogramOption}
-                style={{ height: 300 }}
-              />
+              <ResponsiveEChart height={300} option={histogramOption} />
             </div>
           ) : summary ? (
             <Skeleton className="mt-3 h-[300px]" />

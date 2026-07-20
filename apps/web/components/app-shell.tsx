@@ -1,3 +1,4 @@
+import { FlaskConical } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
@@ -13,20 +14,33 @@ export function AppShell({
 }) {
   return (
     <div className="min-h-screen">
-      <header className="border-b">
+      <header className="sticky top-0 z-40 border-b bg-background/95 backdrop-blur-sm">
         <div className="mx-auto grid min-h-14 w-full max-w-[1600px] grid-cols-[1fr_auto] items-center gap-2 px-4 py-2 sm:flex sm:gap-3 sm:px-6 sm:py-0 lg:px-8">
-          <Button render={<Link href="/" />} size="sm" variant="ghost">
-            TDAW Lab
-          </Button>
+          <Link
+            className="flex w-fit items-center gap-2 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+            href="/"
+          >
+            <span className="grid size-8 place-items-center rounded-lg bg-primary text-primary-foreground">
+              <FlaskConical aria-hidden="true" className="size-4" />
+            </span>
+            <span className="flex min-w-0 flex-col leading-none">
+              <span className="font-heading font-semibold text-sm">
+                TDAW Lab
+              </span>
+              <span className="mt-1 hidden text-muted-foreground text-xs md:block">
+                Experiment cockpit
+              </span>
+            </span>
+          </Link>
           <nav
             aria-label="Primary"
-            className="col-span-2 row-start-2 flex items-center gap-1 sm:col-auto sm:row-auto"
+            className="col-span-2 row-start-2 flex items-center gap-1 sm:col-auto sm:row-auto sm:ms-2"
           >
             <Button
               aria-current={active === "experiments" ? "page" : undefined}
               render={<Link href="/" />}
               size="sm"
-              variant={active === "experiments" ? "secondary" : "ghost"}
+              variant={active === "experiments" ? "default" : "ghost"}
             >
               Experiments
             </Button>
@@ -34,7 +48,7 @@ export function AppShell({
               aria-current={active === "compare" ? "page" : undefined}
               render={<Link href="/compare" />}
               size="sm"
-              variant={active === "compare" ? "secondary" : "ghost"}
+              variant={active === "compare" ? "default" : "ghost"}
             >
               Compare
             </Button>

@@ -1,18 +1,11 @@
 "use client";
 
-import {
-  CircleCheck,
-  FlaskConical,
-  Play,
-  Save,
-  TriangleAlert,
-} from "lucide-react";
+import { CircleCheck, Play, Save, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";
 import useSWRMutation from "swr/mutation";
 
 import {
-  humanize,
   MODE_OPTIONS,
   SelectField,
 } from "@/components/experiments/quick-create-fields";
@@ -71,7 +64,6 @@ export function QuickCreateForm({
     mode: "onBlur",
   });
   const values = useWatch({ control });
-  const aggregation = values.aggregation ?? "tdaw";
   const aggregateOnly = values.mode === "flower-secaggplus";
   const [busyIntent, setBusyIntent] = useState<SubmitIntent | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -140,37 +132,14 @@ export function QuickCreateForm({
       render={<form />}
     >
       <CardHeader>
-        <CardTitle className="flex items-center gap-2" render={<h2 />}>
-          <FlaskConical aria-hidden="true" />
-          Quick create
-        </CardTitle>
+        <CardTitle render={<h2 />}>Experiment setup</CardTitle>
         <CardDescription>
-          Start from a committed local preset, then change only the variables
+          Choose a committed preset, name the run, then open only the settings
           this trial needs.
         </CardDescription>
       </CardHeader>
 
-      <CardPanel className="flex flex-col gap-6">
-        <dl className="grid gap-4 sm:grid-cols-3">
-          <ProtocolDatum
-            label="Runtime"
-            value={humanize(values.mode ?? "local-research")}
-          />
-          <ProtocolDatum
-            label="Study shape"
-            value={`${values.clients ?? 0} clients × ${values.rounds ?? 0} rounds`}
-          />
-          <ProtocolDatum
-            label="Defense / threat"
-            value={
-              aggregateOnly
-                ? `Secure sum · ${humanize(values.attack ?? "none")}`
-                : `${humanize(aggregation)} · ${humanize(values.attack ?? "none")}`
-            }
-          />
-        </dl>
-        <Separator />
-
+      <CardPanel className="flex flex-col gap-5">
         {actionError ? (
           <Alert variant="error">
             <TriangleAlert aria-hidden="true" />
@@ -309,15 +278,6 @@ export function QuickCreateForm({
         </div>
       </CardFooter>
     </Card>
-  );
-}
-
-function ProtocolDatum({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="min-w-0">
-      <dt className="text-muted-foreground text-sm">{label}</dt>
-      <dd className="truncate font-medium">{value}</dd>
-    </div>
   );
 }
 

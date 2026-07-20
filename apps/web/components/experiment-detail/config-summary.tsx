@@ -1,8 +1,7 @@
-import { Eye, LockKeyhole, TriangleAlert } from "lucide-react";
-
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import {
   Card,
+  CardAction,
   CardContent,
   CardDescription,
   CardHeader,
@@ -31,6 +30,25 @@ function stringConfig(
   return typeof value === "string" ? value : undefined;
 }
 
+function configLabel(value: string | undefined): string {
+  if (!value) return "—";
+  const labels: Record<string, string> = {
+    coordinate_median: "Coordinate median",
+    dirichlet: "Dirichlet",
+    fedavg: "FedAvg",
+    fingerprint_only: "Fingerprint only",
+    flower_secaggplus: "Flower SecAgg+",
+    flower_visible: "Flower visible",
+    full: "Full temporal difference",
+    iid: "IID",
+    local_research: "Local research",
+    tdaw: "TDAW",
+    temporal_ema: "Temporal EMA",
+    trimmed_mean: "Trimmed mean",
+  };
+  return labels[value.replaceAll("-", "_")] ?? value.replaceAll("_", " ");
+}
+
 export function ConfigSummary({
   experiment,
 }: {
@@ -52,7 +70,7 @@ export function ConfigSummary({
   const secureProfile = currentConfig?.secaggplus;
 
   const settings = [
-    ["Mode", formatConfigValue(mode)],
+    ["Mode", configLabel(mode)],
     [
       "Aggregator",
       aggregateOnly
@@ -60,7 +78,7 @@ export function ConfigSummary({
           ? "FedAvg · secure sum"
           : "Legacy incompatible draft"
         : method
-          ? `${formatConfigValue(method)}${variant ? ` · ${formatConfigValue(variant)}` : ""}`
+          ? `${configLabel(method)}${variant ? ` · ${configLabel(variant)}` : ""}`
           : "—",
     ],
     [
@@ -81,13 +99,13 @@ export function ConfigSummary({
     [
       "Partition",
       partition
-        ? `${formatConfigValue(partition)}${partition === "dirichlet" && alpha ? ` · α ${alpha}` : ""}`
+        ? `${configLabel(partition)}${partition === "dirichlet" && alpha ? ` · α ${alpha}` : ""}`
         : "—",
     ],
     [
       "Attack",
       attack
-        ? `${formatConfigValue(attack)}${maliciousFraction != null ? ` · ${formatPercent(maliciousFraction)}` : ""}`
+        ? `${configLabel(attack)}${maliciousFraction != null ? ` · ${formatPercent(maliciousFraction)}` : ""}`
         : "—",
     ],
     ["Seed", formatConfigValue(readConfigValue(experiment, ["run", "seed"]))],
@@ -111,51 +129,21 @@ export function ConfigSummary({
             ? "Validated public run settings; runtime credentials are never included."
             : "Stored public settings use an unsupported configuration shape; values below are best-effort metadata."}
         </CardDescription>
+        <CardAction>
+          <Badge variant={currentConfig ? "outline" : "warning"}>
+            {currentConfig ? "Validated" : "Historical shape"}
+          </Badge>
+        </CardAction>
       </CardHeader>
-      <CardContent className="flex flex-col gap-4">
+      <CardContent>
         <dl className="grid gap-4 sm:grid-cols-3 xl:grid-cols-5">
           {settings.map(([label, value]) => (
             <div className="flex min-w-0 flex-col gap-1" key={label}>
               <dt className="text-muted-foreground text-sm">{label}</dt>
-              <dd className="truncate font-medium text-sm capitalize">
-                {value}
-              </dd>
+              <dd className="truncate font-medium text-sm">{value}</dd>
             </div>
           ))}
         </dl>
-        <Alert
-          variant={
-            currentConfig && (!aggregateOnly || secureProfile)
-              ? "info"
-              : "warning"
-          }
-        >
-          {!currentConfig ? (
-            <TriangleAlert aria-hidden="true" data-icon="inline-start" />
-          ) : aggregateOnly ? (
-            <LockKeyhole aria-hidden="true" data-icon="inline-start" />
-          ) : (
-            <Eye aria-hidden="true" data-icon="inline-start" />
-          )}
-          <AlertTitle>
-            {!currentConfig
-              ? "Privacy mode unavailable"
-              : aggregateOnly
-                ? secureProfile
-                  ? "Secure aggregate-only comparison"
-                  : "Legacy aggregate-only draft"
-                : "Research-visible model deltas"}
-          </AlertTitle>
-          <AlertDescription>
-            {!currentConfig
-              ? "This dashboard cannot infer privacy properties from an unrecognized configuration shape."
-              : aggregateOnly
-                ? secureProfile
-                  ? "SecAgg+ reveals only the aggregate to server code. TDAW, candidate validation, fingerprints, trust, client weights, detector scores, and honest-only oracle evidence are unavailable by design."
-                  : "This historical draft predates the required SecAgg+ protocol profile and cannot start as stored. Recreate it to apply the current official-example settings; the dashboard will not invent missing cryptographic parameters."
-                : "The server inspects individual client model deltas for scoring. This mode does not claim secure aggregation, client privacy, or production security."}
-          </AlertDescription>
-        </Alert>
       </CardContent>
     </Card>
   );

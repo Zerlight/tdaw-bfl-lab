@@ -96,8 +96,9 @@ export function ClientEvidence({
       <CardHeader>
         <CardTitle render={<h3 />}>Per-client decision evidence</CardTitle>
         <CardDescription>
-          Select a row for its bounded fingerprint and scoring components.
-          Simulator ground truth is evaluation-only and never detector input.
+          Select a client name for its bounded fingerprint and scoring
+          components. Simulator ground truth is evaluation-only and never
+          detector input.
         </CardDescription>
         <CardAction>
           <Badge variant="warning">Evaluation only</Badge>

@@ -1,4 +1,8 @@
 import type { useCossChartTheme } from "@/components/shared/use-coss-chart-theme";
+import {
+  chartBarSeriesStyle,
+  chartLineSeriesStyle,
+} from "@/components/shared/chart-options";
 import { Card } from "@/components/ui/card";
 import {
   Empty,
@@ -47,20 +51,20 @@ export function SecureAggregationCharts({
       top: 4,
       type: "scroll" as const,
     },
-    series: protocolMeasurements.map((measurement) => ({
-      barMaxWidth: 24,
-      connectNulls: false,
-      data: metrics.map((metric) => {
+    series: protocolMeasurements.map((measurement) => {
+      const data = metrics.map((metric) => {
         const value = metric.timing_ms[measurement.key];
         return value === undefined ? null : Number(value.toFixed(3));
-      }),
-      name: measurement.name,
-      showSymbol: false,
-      type:
-        measurement.key === "secaggplus_protocol"
-          ? ("line" as const)
-          : ("bar" as const),
-    })),
+      });
+      const isProtocolWall = measurement.key === "secaggplus_protocol";
+      return {
+        ...(isProtocolWall ? chartLineSeriesStyle(data) : chartBarSeriesStyle),
+        barMaxWidth: 24,
+        data,
+        name: measurement.name,
+        type: isProtocolWall ? ("line" as const) : ("bar" as const),
+      };
+    }),
     textStyle: { color: theme.text },
     tooltip: { trigger: "axis" },
     xAxis: metricRoundAxis(metrics, theme.border),
@@ -92,6 +96,7 @@ export function SecureAggregationCharts({
       type: "scroll" as const,
     },
     series: communicationMeasurements.map((measurement) => ({
+      ...chartBarSeriesStyle,
       barMaxWidth: 24,
       data: metrics.map(
         (metric) =>

@@ -1,18 +1,18 @@
-import {
-  ArrowLeft,
-  Circle,
-  Play,
-  RefreshCw,
-  Square,
-  TriangleAlert,
-} from "lucide-react";
+import { Circle, Play, RefreshCw, Square, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 
 import { experimentStatusPresentation } from "@/components/shared/experiment-status";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from "@/components/ui/breadcrumb";
 import { Button } from "@/components/ui/button";
-import { Separator } from "@/components/ui/separator";
 import type { ExperimentRecord } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { formatDateTime } from "./formatters";
@@ -40,19 +40,24 @@ export function LifecycleHeader({
 
   return (
     <div className="grid gap-4">
-      <Button
-        className="w-fit"
-        render={<Link href="/" />}
-        size="sm"
-        variant="ghost"
-      >
-        <ArrowLeft aria-hidden="true" data-icon="inline-start" />
-        Experiments
-      </Button>
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-        <div className="min-w-0">
+      <Breadcrumb>
+        <BreadcrumbList>
+          <BreadcrumbItem>
+            <BreadcrumbLink render={<Link href="/" />}>Runboard</BreadcrumbLink>
+          </BreadcrumbItem>
+          <BreadcrumbSeparator />
+          <BreadcrumbItem>
+            <BreadcrumbPage>Experiment</BreadcrumbPage>
+          </BreadcrumbItem>
+        </BreadcrumbList>
+      </Breadcrumb>
+      <header className="flex flex-col gap-5 rounded-2xl border bg-card px-5 py-5 shadow-xs/5 lg:flex-row lg:items-center lg:justify-between lg:px-6">
+        <div className="min-w-0 flex-1">
+          <p className="mb-2 font-mono text-muted-foreground text-xs uppercase tracking-[0.18em]">
+            Experiment record
+          </p>
           <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="truncate font-heading font-semibold text-2xl">
+            <h1 className="max-w-full truncate font-heading font-semibold text-2xl tracking-tight sm:text-3xl">
               {experiment.name}
             </h1>
             <Badge aria-live="polite" variant={statusPresentation.variant}>
@@ -71,7 +76,7 @@ export function LifecycleHeader({
           <p className="mt-2 break-all font-mono text-muted-foreground text-xs">
             {experiment.id}
           </p>
-          <p className="mt-2 text-muted-foreground text-sm">
+          <p className="mt-3 text-muted-foreground text-sm">
             Created {formatDateTime(experiment.created_at_utc)} · Updated{" "}
             {formatDateTime(experiment.updated_at_utc)}
           </p>
@@ -106,8 +111,7 @@ export function LifecycleHeader({
             </Button>
           ) : null}
         </div>
-      </div>
-      <Separator />
+      </header>
       {actionError ? (
         <Alert variant="error">
           <TriangleAlert aria-hidden="true" data-icon="inline-start" />
